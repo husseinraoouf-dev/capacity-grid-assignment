@@ -262,10 +262,11 @@ describe('CapacityGrid editing', () => {
     expect(anaCells()[0]).not.toHaveClass('is-pending')
     expect(anaCells()[0]).toHaveTextContent('40/32 hours, over capacity')
 
-    // One PATCH carrying the visible range; its cells replace the preview,
-    // so no cell refetch. The summary refreshes in the background.
+    // One PATCH carrying the visible range ±1 week (the prefetched neighbours);
+    // its cells replace the preview, so no cell refetch. The summary refreshes
+    // in the background.
     expect(patchCalls()).toHaveLength(1)
-    expect(patchCalls()[0][0]).toBe('/api/people/1?from=2025-12-29&to=2026-01-11')
+    expect(patchCalls()[0][0]).toBe('/api/people/1?from=2025-12-22&to=2026-01-18')
     await waitFor(() => expect(summaryCalls()).toHaveLength(2))
     expect(cellCalls()).toHaveLength(1)
     expect(peopleCalls()).toHaveLength(1)
@@ -274,7 +275,7 @@ describe('CapacityGrid editing', () => {
   it('refetches cached weeks that are off screen, in the background', async () => {
     const { rerender } = renderGrid()
     await loaded()
-    rerender({ from: '2026-01-12', to: '2026-01-25' })
+    rerender({ from: '2026-02-02', to: '2026-02-15' })
     await waitFor(() => expect(cellCalls()).toHaveLength(2))
 
     await editHours('32')

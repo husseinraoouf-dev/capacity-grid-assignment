@@ -1,6 +1,7 @@
 import { useMutation, useMutationState, useQueryClient, type QueryClient, type QueryKey } from '@tanstack/react-query'
 import { updateWeeklyHours, type Person, type UpdateWeeklyHoursResponse, type WeekCell } from '../api'
-import type { ISODate } from '../dates'
+import { addDays, type ISODate } from '../dates'
+import { weeksBetween } from './weeks'
 import type { ChunkCells } from './cellLoader'
 import { cellQueriesFor, keys, type PeopleData } from './queries'
 
@@ -23,8 +24,8 @@ const mutationKey = ['weeklyHours'] as const
  * On submit every cached copy of the person (in every people list) and every
  * cached cell of theirs (in every week, seen or not) shows the new hours at
  * once, previewed with the same rule the server applies (over = allocated >
- * capacity). The PATCH carries the visible range, and the server's cells for
- * it replace the preview. Weeks outside it, the summary and over-only lists
+ * capacity). The PATCH carries the visible range ±1 week (what the neighbour
+ * prefetch holds), and the server's cells for it replace the preview. Weeks outside it, the summary and over-only lists
  * are marked stale and refetched in the background.
  *
  * Rollback is targeted — the person's hours and their own cells, not a whole
@@ -34,7 +35,7 @@ export function useUpdateWeeklyHours(range: { from: ISODate; to: ISODate }) {
   const qc = useQueryClient()
   return useMutation<UpdateWeeklyHoursResponse, Error, UpdateWeeklyHoursVars, Context>({
     mutationKey,
-    mutationFn: ({ person, hours }) => updateWeeklyHours(person.id, hours, range),
+    mutationFn: ({ person, hours }) => updateWeeklyHours(person.id, hours, withNeighbours(range)),
     onMutate: async ({ person, hours }) => {
       // A people page in flight would land with the old hours on top of ours.
       await qc.cancelQueries({ queryKey: keys.people })
@@ -83,6 +84,19 @@ export function usePendingHours(): ReadonlySet<number> {
     select: (m) => (m.state.variables as UpdateWeeklyHoursVars | undefined)?.person.id,
   })
   return new Set(ids.filter((x): x is number => x !== undefined))
+}
+
+/** Mirrors maxWeeks in the API. */
+const MAX_WEEKS = 106
+
+/**
+ * The visible range plus a week either side — the weeks the neighbour
+ * prefetch keeps cached — so one PATCH refreshes them all. Falls back to the
+ * visible range when widening would pass the API's limit.
+ */
+function withNeighbours(r: { from: ISODate; to: ISODate }) {
+  const wide = { from: addDays(r.from, -7), to: addDays(r.to, 7) }
+  return weeksBetween(wide.from, wide.to).length <= MAX_WEEKS ? wide : r
 }
 
 /** What a cell will be under new hours, by the same rule the server applies. */

@@ -10,8 +10,9 @@ export type Summary = {
 type Props = {
   summary: Summary | undefined
   loading: boolean
-  overOnly: boolean
-  onOverOnlyChange: (overOnly: boolean) => void
+  /** With both set, the bar also shows the "only over capacity" switch. */
+  overOnly?: boolean
+  onOverOnlyChange?: (overOnly: boolean) => void
 }
 
 const count = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 })
@@ -23,7 +24,8 @@ export function formatWholeHours(h: number): string {
 }
 
 /**
- * Range-wide headline numbers as chips, plus the "only over capacity" filter.
+ * Range-wide headline numbers as chips, optionally with the "only over
+ * capacity" switch (the page puts that switch in its sticky filter bar).
  *
  * Presentational: the caller fetches the summary. While a new summary loads
  * the previous one stays visible (dimmed) so the bar doesn't jump.
@@ -34,17 +36,19 @@ export function SummaryBar({ summary, loading, overOnly, onOverOnlyChange }: Pro
       <ul className="summary-chips" aria-label="Summary for this range" aria-live="polite">
         {summary ? <Chips summary={summary} /> : <SkeletonChips />}
       </ul>
-      <label className="switch">
-        <input
-          type="checkbox"
-          role="switch"
-          checked={overOnly}
-          onChange={(e) => onOverOnlyChange(e.target.checked)}
-        />
-        <span className="switch-track" aria-hidden="true" />
-        Only over capacity
-      </label>
+      {onOverOnlyChange && <OverOnlySwitch checked={!!overOnly} onChange={onOverOnlyChange} />}
     </div>
+  )
+}
+
+/** The "only over capacity" filter as a switch. */
+export function OverOnlySwitch({ checked, onChange }: { checked: boolean; onChange: (checked: boolean) => void }) {
+  return (
+    <label className="switch">
+      <input type="checkbox" role="switch" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <span className="switch-track" aria-hidden="true" />
+      Only over capacity
+    </label>
   )
 }
 

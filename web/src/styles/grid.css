@@ -15,35 +15,106 @@
  *   .hours-quick              a row of quick-pick chips (see QuickPicks.tsx).
  */
 
-.grid-scroll {
+/* The grid is part of the page scroll (no nested vertical scroll box).
+   .grid-frame   border and shadow; overflow: clip (not hidden) so it is not a
+                 scroll container and the header strip can stick to the page.
+   .grid-head    the visual header, sticky under the app and filter bars;
+                 scrolled sideways in step with the body (CapacityGrid).
+   .grid-body    the rows; scrolls sideways only, its own scrollbar hidden.
+   .grid-hscroll the sideways scrollbar, pinned to the bottom of the screen
+                 because the body's bottom edge may never be reached. */
+.grid-frame {
   position: relative;
-  max-width: 100%;
-  max-height: max(22rem, calc(100dvh - 16rem));
-  overflow: auto;
-  overscroll-behavior-x: contain;
+  overflow: clip;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-md);
   transition: opacity var(--slow) var(--ease);
+}
+
+.grid-head {
+  position: sticky;
+  top: calc(var(--app-bar-h, 0px) + var(--filter-bar-h, 0px));
+  z-index: 10;
+  overflow: hidden;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+}
+
+.grid-body {
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.grid-body::-webkit-scrollbar {
+  display: none;
+}
+
+.grid-body tbody {
+  /* Where "back to the top of the list" lands: just under the pinned bars and header. */
+  scroll-margin-top: calc(var(--app-bar-h, 0px) + var(--filter-bar-h, 0px) + 3.5rem);
+}
+
+.grid-hscroll {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  overflow-x: auto;
+  overflow-y: hidden;
   scrollbar-width: thin;
   scrollbar-color: var(--line-strong) transparent;
 }
 
-.grid-scroll.is-loading {
+.grid-hscroll > div {
+  height: 1px;
+}
+
+table.grid col.col-name {
+  width: var(--col-name-w);
+}
+
+table.grid col.col-hours {
+  width: var(--col-hours-w);
+}
+
+/* The body table keeps a header for screen readers only; it takes no space. */
+table.grid thead.sr-head th {
+  height: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  font-size: 0;
+  line-height: 0;
+  color: transparent;
+}
+
+.grid-caption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  margin-bottom: var(--space-3);
+}
+
+.grid-caption .legend {
+  margin: 0;
+}
+
+.grid-frame.is-loading {
   opacity: 0.6;
 }
 
-.grid-scroll.is-loading::before {
+.grid-frame.is-loading::before {
   /* A thin indeterminate progress line along the top edge. */
   content: '';
-  position: sticky;
+  position: absolute;
   top: 0;
   left: 0;
-  z-index: 5;
-  display: block;
+  right: 0;
+  z-index: 11;
   height: 0;
-  margin-bottom: 0;
   box-shadow: 0 0 0 1.5px var(--accent);
   animation: grid-progress 1.1s var(--ease) infinite;
   transform-origin: left;
@@ -64,9 +135,13 @@
   }
 }
 
+/* Header and body are two tables with identical columns (CapacityGrid
+   <Columns>); fixed layout + full width make them lay out identically. Each
+   table's min-width (inline) keeps weeks from shrinking below --col-week-min;
+   past that the body scrolls sideways. */
 table.grid {
-  width: max-content;
-  min-width: 100%;
+  table-layout: fixed;
+  width: 100%;
   border-collapse: separate;
   border-spacing: 0;
   font-size: var(--text-sm);
@@ -478,4 +553,12 @@ table.grid tbody > tr:not(.spacer-row) > :is(th, td) {
 
 table.grid tbody td.cell {
   padding-bottom: 8px; /* room for the 3px bar at bottom: 5px */
+}
+
+@media (max-width: 640px) {
+  /* Tighter cells on phones so the widest cell still fits --col-week-min. */
+  table.grid tbody td.cell {
+    padding-left: 6px;
+    padding-right: 6px;
+  }
 }

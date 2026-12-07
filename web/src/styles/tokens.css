@@ -51,7 +51,7 @@
   /* ---- grid geometry (useFitWeeks reads these when not given px) ---- */
   --col-name-w: 14rem;
   --col-hours-w: 9.5rem;
-  --col-week-min: 4.75rem;
+  --col-week-min: 6.5rem; /* widest cell ("▲ 45 /40" button) + padding must fit: weeks never clip */
 
   /* ---- colour: surfaces ---- */
   --bg: #f4f5f8;
@@ -111,7 +111,7 @@
   :root {
     --col-name-w: 8.5rem;
     --col-hours-w: 6rem;
-    --col-week-min: 4.25rem;
+    --col-week-min: 5.75rem; /* with the tighter phone cell padding in grid.css */
     --control-h: var(--tap);
   }
 }

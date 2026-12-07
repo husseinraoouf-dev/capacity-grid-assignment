@@ -157,7 +157,7 @@
 
   .range-nav {
     display: grid;
-    grid-template-columns: minmax(0, 3fr) auto;
+    grid-template-columns: minmax(0, 1fr) auto auto;
   }
 
   .range-nav .segmented {
@@ -277,4 +277,62 @@
 .fit-button [aria-hidden='true'] {
   font-size: 1.1em;
   line-height: 1;
+}
+
+/* ---- pinned filter bar ------------------------------------------------
+   The page scrolls as one; range, search and the over-only switch stay
+   pinned under the app bar. Its height is published as --filter-bar-h
+   (ui/useStickyHeights) so the grid's header strip sticks right below it. */
+
+.filter-bar {
+  position: sticky;
+  top: var(--app-bar-h, 0px);
+  z-index: 15;
+  margin: 0 calc(-1 * var(--gutter)) var(--space-3);
+  padding: var(--space-2) var(--gutter) 0;
+  background: var(--bg);
+  border-bottom: 1px solid transparent;
+}
+
+.filter-bar .range-controls {
+  margin-bottom: var(--space-2);
+}
+
+.filter-bar .toolbar {
+  margin-bottom: var(--space-2);
+  justify-content: flex-start;
+  gap: var(--space-2) var(--space-4);
+}
+
+/* Desktop shows the dates inline; the fold button is for phones. */
+.dates-toggle {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .dates-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-1);
+    min-width: var(--tap);
+  }
+
+  .range-controls:not(.dates-open) .range-dates,
+  .range-controls:not(.dates-open) .range {
+    display: none;
+  }
+
+  .filter-bar .toolbar {
+    flex-wrap: nowrap;
+  }
+
+  .filter-bar .toolbar input[type='search'] {
+    flex: 1 1 auto;
+  }
+
+  .filter-bar .switch {
+    flex: none;
+    font-size: var(--text-sm);
+  }
 }

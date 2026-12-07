@@ -36,7 +36,7 @@ describe('computeWindow', () => {
 function List({ count }: { count: number }) {
   const v = useVirtualRows({ count, rowHeight: 20, overscan: 2, fallbackHeight: 100 })
   return (
-    <div ref={v.ref} data-testid="scroller">
+    <div ref={v.ref} data-testid="list">
       <div style={{ height: v.padTop }} />
       {Array.from({ length: v.end - v.start }, (_, i) => (
         <div key={v.start + i} data-testid="row">
@@ -48,17 +48,41 @@ function List({ count }: { count: number }) {
   )
 }
 
+/** jsdom has no layout: place the list's top edge and the viewport by hand. */
+function layout(el: HTMLElement, top: number, viewportHeight: number) {
+  el.getBoundingClientRect = () => ({ top, bottom: top, left: 0, right: 0, width: 0, height: 0, x: 0, y: top, toJSON: () => ({}) })
+  Object.defineProperty(window, 'innerHeight', { configurable: true, value: viewportHeight })
+}
+
 describe('useVirtualRows', () => {
-  it('renders only a window and follows scrolling', () => {
+  const initialInnerHeight = window.innerHeight
+  afterEach(() => Object.defineProperty(window, 'innerHeight', { configurable: true, value: initialInnerHeight }))
+
+  it('renders only a window and follows the page scroll', () => {
     const { getAllByTestId, getByTestId } = render(<List count={10_000} />)
-    expect(getAllByTestId('row')).toHaveLength(7) // 5 visible + 2 overscan
-    const scroller = getByTestId('scroller')
+    const list = getByTestId('list')
     act(() => {
-      scroller.scrollTop = 20 * 1000
-      scroller.dispatchEvent(new Event('scroll'))
+      layout(list, 0, 100)
+      window.dispatchEvent(new Event('resize'))
+    })
+    expect(getAllByTestId('row')).toHaveLength(7) // 5 visible + 2 overscan
+
+    // The page has scrolled so row 0 is 20,000px above the viewport.
+    act(() => {
+      layout(list, -20 * 1000, 100)
+      window.dispatchEvent(new Event('scroll'))
     })
     const rows = getAllByTestId('row')
     expect(rows[0]).toHaveTextContent('998')
     expect(rows).toHaveLength(9)
+  })
+
+  it('renders from row 0 while the list is still below the fold', () => {
+    const { getAllByTestId, getByTestId } = render(<List count={10_000} />)
+    act(() => {
+      layout(getByTestId('list'), 500, 100)
+      window.dispatchEvent(new Event('scroll'))
+    })
+    expect(getAllByTestId('row')[0]).toHaveTextContent('0')
   })
 })

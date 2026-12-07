@@ -231,10 +231,12 @@ describe('CapacityGrid loading', () => {
     expect(cellCalls()).toHaveLength(1) // one chunk of 100 people, both weeks
 
     // Scroll to row ~80 of the 100 loaded: the next page loads before the end.
-    const scroller = container.querySelector('.grid-scroll') as HTMLElement
+    // The table is part of the page scroll: put row 0 80 rows above the viewport.
+    const body = container.querySelector('.grid-body tbody') as HTMLElement
+    const top = -80 * 40
+    body.getBoundingClientRect = () => ({ top, bottom: top, left: 0, right: 0, width: 0, height: 0, x: 0, y: top, toJSON: () => ({}) })
     act(() => {
-      scroller.scrollTop = 80 * 40
-      scroller.dispatchEvent(new Event('scroll'))
+      window.dispatchEvent(new Event('scroll'))
     })
     await waitFor(() => expect(peopleCalls()).toHaveLength(2))
     expect(peopleCalls()[1]).toContain('offset=100')
@@ -382,9 +384,9 @@ describe('CapacityGrid manager tools', () => {
   })
 
   it('“Only over capacity” asks the API for the over-filtered list of this range', async () => {
-    renderGrid()
+    const { rerender } = renderGrid()
     await screen.findByText('Ana Ferreira')
-    fireEvent.click(screen.getByRole('switch', { name: /Only over capacity/ }))
+    rerender({ overOnly: true }) // the switch lives in the page's filter bar
     await waitFor(() =>
       expect(peopleCalls().some((u) => /over=true/.test(u) && /from=2025-12-29/.test(u) && /to=2026-01-11/.test(u))).toBe(true),
     )

@@ -50,6 +50,8 @@ export function fitRange(r: Range, weeks: number): Range {
 
 export function RangeControls({ range, onChange, fitWeeks, shortcuts = true }: Props) {
   const [rejected, setRejected] = useState<string | null>(null)
+  // Phones only: the date pickers fold away so the pinned filter bar stays short.
+  const [datesOpen, setDatesOpen] = useState(false)
   const weeks = weekCount(range)
   const first = mondayOf(range.from)
   const last = mondayOf(range.to)
@@ -73,7 +75,7 @@ export function RangeControls({ range, onChange, fitWeeks, shortcuts = true }: P
   const alreadyFits = fitted !== null && fitted.from === mondayOf(range.from) && fitted.to === addDays(mondayOf(range.to), 6)
 
   return (
-    <div className="range-controls" role="group" aria-label="Date range">
+    <div className={`range-controls${datesOpen ? ' dates-open' : ''}`} role="group" aria-label="Date range">
       <div className="range-nav">
         <div className="segmented">
           <button type="button" onClick={previous} aria-label="Previous week" title="Previous week (←)" aria-keyshortcuts="ArrowLeft">
@@ -101,8 +103,18 @@ export function RangeControls({ range, onChange, fitWeeks, shortcuts = true }: P
             <span className="label-short">Fit</span>
           </button>
         )}
+        <button
+          type="button"
+          className="dates-toggle"
+          aria-expanded={datesOpen}
+          aria-controls="range-dates"
+          onClick={() => setDatesOpen((o) => !o)}
+          title={`${weeks} ${weeks === 1 ? 'week' : 'weeks'}: ${formatDate(first)} – ${formatDate(addDays(last, 6))}`}
+        >
+          <span aria-hidden="true">📅</span> Dates
+        </button>
       </div>
-      <div className="range-dates">
+      <div className="range-dates" id="range-dates">
         <label>
           From
           <input type="date" value={range.from} onChange={(e) => apply(withFrom(range, e.target.value))} />

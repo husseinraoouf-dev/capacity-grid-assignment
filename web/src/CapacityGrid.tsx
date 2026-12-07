@@ -17,7 +17,9 @@ type Props = {
   to: ISODate
   /** People per request; also the size of a cell chunk. */
   pageSize?: number
-  /** Start with only people over capacity somewhere in the range (the summary bar toggles it). */
+  /** Name filter, already debounced by the caller (the page's sticky filter bar owns the input). */
+  q?: string
+  /** Only people over capacity somewhere in the range. */
   overOnly?: boolean
   /** Fixed row height in px (default: the --row-h CSS token); virtualization depends on every row having it. */
   rowHeight?: number
@@ -45,22 +47,25 @@ type Failure = SaveFailure & { seq: number }
 //
 // Data comes through ./data: people a page at a time (infinite scroll), cells
 // cached per (page of people, week) and fetched only for pages on screen.
-// Rows are virtualized, so a list of 100k people renders ~30 rows.
+// Rows are virtualized against the page scroll, so a list of 100k people
+// renders ~30 rows and the table is the page (no nested scroll box). The
+// header is its own strip, sticky under the page's filter bar and kept in
+// step with the body's sideways scroll; a scrollbar pinned to the bottom of
+// the screen drives that sideways scroll (the body's own would sit below
+// rows that infinite scroll never lets you reach).
 // Edits are optimistic; see useUpdateWeeklyHours.
 export function CapacityGrid({
   from,
   to,
   pageSize = PEOPLE_PAGE_SIZE,
-  overOnly: initialOverOnly = false,
+  q = '',
+  overOnly = false,
   rowHeight: rowHeightProp,
   prefetchAdjacent = true,
 }: Props) {
   const [rowHeight] = useState(() => rowHeightProp ?? cssRowHeight())
-  const [search, setSearch] = useState('')
-  const [overOnly, setOverOnly] = useState(initialOverOnly)
   const [opened, setOpened] = useState<OpenedCell | null>(null)
   const closeBreakdown = useCallback(() => setOpened(null), [])
-  const q = useDebounced(search.trim(), 250)
   const weeks = useMemo(() => weeksBetween(from, to), [from, to])
 
   const people = usePeople({ q, overOnly, from, to, pageSize })
@@ -151,6 +156,21 @@ export function CapacityGrid({
   )
   const dismissToast = useCallback(() => setToast(null), [])
 
+  // ---- sideways scroll: body, header strip and the pinned scrollbar move together ----
+  const headRef = useRef<HTMLDivElement>(null)
+  const bodyRef = useRef<HTMLDivElement>(null)
+  const barRef = useRef<HTMLDivElement>(null)
+  const syncScroll = useCallback((source: HTMLElement) => {
+    for (const el of [headRef.current, bodyRef.current, barRef.current]) {
+      if (el && el !== source && el.scrollLeft !== source.scrollLeft) el.scrollLeft = source.scrollLeft
+    }
+  }, [])
+  // Header and body are separate tables; the same columns and minimum width
+  // make them lay out identically.
+  const tableStyle: CSSProperties = {
+    minWidth: `calc(var(--col-name-w) + var(--col-hours-w) + ${weeks.length} * var(--col-week-min))`,
+  }
+
   const thisWeek = mondayOf(today())
   const colSpan = 2 + weeks.length
   const showTable = !pages || loaded > 0
@@ -181,23 +201,25 @@ export function CapacityGrid({
     )
   }
 
+  const headerCells = (
+    <tr>
+      <th scope="col" className="col-name">
+        Person
+      </th>
+      <th scope="col" className="col-hours">
+        Hours / week
+      </th>
+      {weeks.map((w, i) => (
+        <th key={w} scope="col" className={`col-week${w === thisWeek ? ' is-current' : ''}`} title={`Week of ${formatDate(w)}`}>
+          {formatMonthDay(w)}
+          {(i === 0 || w.slice(0, 4) !== weeks[i - 1].slice(0, 4)) && <span className="year">{w.slice(0, 4)}</span>}
+        </th>
+      ))}
+    </tr>
+  )
+
   return (
     <section className="capacity">
-      <div className="toolbar">
-        <input
-          type="search"
-          placeholder="Filter people by name"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          aria-label="Filter people by name"
-        />
-        {pages && total > 0 && (
-          <span className="row-count">
-            {total} {total === 1 ? 'person' : 'people'}
-          </span>
-        )}
-      </div>
-
       <div className="status toast-region" role="status" aria-live="polite">
         <Toast toast={toast} onDismiss={dismissToast} />
       </div>
@@ -219,12 +241,7 @@ export function CapacityGrid({
         </div>
       )}
 
-      <SummaryBar
-        summary={summary.data}
-        loading={summary.isFetching}
-        overOnly={overOnly}
-        onOverOnlyChange={setOverOnly}
-      />
+      <SummaryBar summary={summary.data} loading={summary.isFetching} />
       <p className="visually-hidden" aria-live="polite">
         {summaryText(summary.data, q)}
       </p>
@@ -236,47 +253,56 @@ export function CapacityGrid({
       )}
 
       {/* Above the table: with infinite scroll the bottom of the list may never be reached. */}
-      {showTable && <Legend />}
       {showTable && (
-        <div
-          ref={v.ref}
-          className={`grid-scroll${isPlaceholderData ? ' is-loading' : ''}`}
-          aria-busy={people.isFetching}
-        >
-          <table className="grid" aria-rowcount={pages ? total + 1 : undefined}>
-            <thead>
-              <tr>
-                <th scope="col" className="col-name">
-                  Person
-                </th>
-                <th scope="col" className="col-hours">
-                  Hours / week
-                </th>
-                {weeks.map((w, i) => (
-                  <th
-                    key={w}
-                    scope="col"
-                    className={`col-week${w === thisWeek ? ' is-current' : ''}`}
-                    title={`Week of ${formatDate(w)}`}
-                  >
-                    {formatMonthDay(w)}
-                    {(i === 0 || w.slice(0, 4) !== weeks[i - 1].slice(0, 4)) && (
-                      <span className="year">{w.slice(0, 4)}</span>
-                    )}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {v.padTop > 0 && <SpacerRow height={v.padTop} colSpan={colSpan} />}
-              {rows}
-              {v.padBottom > 0 && <SpacerRow height={v.padBottom} colSpan={colSpan} />}
-            </tbody>
-          </table>
+        <div className="grid-caption">
+          {pages && total > 0 && (
+            <span className="row-count">
+              {total} {total === 1 ? 'person' : 'people'}
+            </span>
+          )}
+          <Legend />
+        </div>
+      )}
+      {showTable && (
+        <div className={`grid-frame${isPlaceholderData ? ' is-loading' : ''}`} aria-busy={people.isFetching}>
+          {/* Visual header: sticky under the page's filter bar. Screen readers use the body table's own header. */}
+          <div className="grid-head" ref={headRef} aria-hidden="true">
+            <table className="grid" style={tableStyle}>
+              <Columns weeks={weeks} />
+              <thead>{headerCells}</thead>
+            </table>
+          </div>
+          <div className="grid-body" ref={bodyRef} onScroll={(e) => syncScroll(e.currentTarget)}>
+            <table className="grid" style={tableStyle} aria-rowcount={pages ? total + 1 : undefined}>
+              <Columns weeks={weeks} />
+              <thead className="sr-head">{headerCells}</thead>
+              <tbody ref={v.ref}>
+                {v.padTop > 0 && <SpacerRow height={v.padTop} colSpan={colSpan} />}
+                {rows}
+                {v.padBottom > 0 && <SpacerRow height={v.padBottom} colSpan={colSpan} />}
+              </tbody>
+            </table>
+          </div>
+          <div className="grid-hscroll" ref={barRef} onScroll={(e) => syncScroll(e.currentTarget)} aria-hidden="true">
+            <div style={{ ...tableStyle, width: '100%' }} />
+          </div>
         </div>
       )}
       {opened && <BreakdownPopover cell={opened} onClose={closeBreakdown} />}
     </section>
+  )
+}
+
+/** Shared column widths for the header and body tables (table-layout: fixed). */
+function Columns({ weeks }: { weeks: readonly ISODate[] }) {
+  return (
+    <colgroup>
+      <col className="col-name" />
+      <col className="col-hours" />
+      {weeks.map((w) => (
+        <col key={w} className="col-week" />
+      ))}
+    </colgroup>
   )
 }
 
@@ -446,13 +472,4 @@ function Legend() {
       <li className="legend-note">Cells show allocated / capacity hours, Monday–Friday.</li>
     </ul>
   )
-}
-
-function useDebounced<T>(value: T, ms: number): T {
-  const [debounced, setDebounced] = useState(value)
-  useEffect(() => {
-    const t = setTimeout(() => setDebounced(value), ms)
-    return () => clearTimeout(t)
-  }, [value, ms])
-  return debounced
 }

@@ -36,12 +36,14 @@ const sameWindow = (a: VirtualWindow, b: VirtualWindow) =>
   a.start === b.start && a.end === b.end && a.visibleEnd === b.visibleEnd && a.padBottom === b.padBottom
 
 /**
- * Fixed-height row virtualization for a scrolling element.
+ * Fixed-height row virtualization against the page scroll.
  *
- * Attach `ref` to the scroll container; render rows [start, end) between two
- * spacers of padTop and padBottom. Re-renders only when the window moves by a
- * row, not on every scroll event. Before layout (or in jsdom, where nothing
- * has a size) the viewport is assumed to be `fallbackHeight`.
+ * Attach `ref` to the element whose top edge is row 0 (the table body);
+ * render rows [start, end) between two spacers of padTop and padBottom. The
+ * window follows window scrolling and resizing, so the table can be the page
+ * (no nested scroll box). Rows hidden under sticky headers simply count as
+ * rendered; the overscan covers them. Re-renders only when the window moves
+ * by a row. Before layout (or in jsdom) the viewport is `fallbackHeight`.
  */
 export function useVirtualRows({
   count,
@@ -62,7 +64,11 @@ export function useVirtualRows({
   useLayoutEffect(() => {
     if (!el) return
     const measure = () => {
-      const next = { scrollTop: el.scrollTop, viewportHeight: el.clientHeight || fallbackHeight }
+      // How far row 0 has scrolled above the top of the viewport.
+      const next = {
+        scrollTop: Math.max(0, -el.getBoundingClientRect().top),
+        viewportHeight: window.innerHeight || fallbackHeight,
+      }
       setMetrics((prev) => {
         const a = computeWindow({ count, rowHeight, overscan, ...prev })
         const b = computeWindow({ count, rowHeight, overscan, ...next })
@@ -70,17 +76,17 @@ export function useVirtualRows({
       })
     }
     measure()
-    el.addEventListener('scroll', measure, { passive: true })
-    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null
-    ro?.observe(el)
+    window.addEventListener('scroll', measure, { passive: true })
+    window.addEventListener('resize', measure)
     return () => {
-      el.removeEventListener('scroll', measure)
-      ro?.disconnect()
+      window.removeEventListener('scroll', measure)
+      window.removeEventListener('resize', measure)
     }
   }, [el, count, rowHeight, overscan, fallbackHeight])
 
+  /** Bring row 0 back into view if the page has scrolled past it (respects scroll-margin-top). */
   const scrollToTop = useCallback(() => {
-    if (el) el.scrollTop = 0
+    if (el && el.getBoundingClientRect().top < 0) el.scrollIntoView?.({ block: 'start' })
   }, [el])
 
   return { ...win, ref: setEl, scrollToTop }

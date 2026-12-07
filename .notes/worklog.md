@@ -31,3 +31,9 @@ left unfinished. Append as you go; a line or two per entry is right.
 - Returns the person as stored, **not** recomputed cells: cells depend on the range/page/search the client is showing, so the client refetches its own view. Keeps PATCH independent of the read model.
 - Last write wins — no version/If-Match. Two managers editing the same person concurrently would silently overwrite. Deferred.
 - **Domain gap, left as-is:** `weekly_hours` has no effective date, so changing it rewrites capacity for every past week too. Real fix needs a capacity-history table (schema is fixed input here).
+
+## 2026-12-07 — query performance check
+
+- Worst case on the seed (500 people × 2 years): first version 1.3 s / 2.7 MB. EXPLAIN showed ~900k day rows — every one of the 15 fragment rows was being expanded separately. Collapsing rows per (person, start, end) before expanding: SQL 1251 ms → 206 ms, endpoint ~0.5 s, output byte-identical (md5 of the 2-year response compared before/after).
+- Default page (50 people × 2 years): ~40 ms, 280 KB. That's the path the grid uses.
+- Not done (deferred): a `(person_id, start_date)` composite index or a pre-aggregated weekly table for thousands of people; `pg_trgm` for search. Schema is fixed input here, so these are notes, not changes.

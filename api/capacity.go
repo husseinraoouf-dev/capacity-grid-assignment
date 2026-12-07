@@ -209,24 +209,35 @@ LIMIT $2 OFFSET $3`
 // weeklyAllocationSQL returns allocated hours per person per week, only for
 // weeks with any allocation (the caller fills the zeros).
 //
-// Each assignment overlapping the range is expanded to the days it covers
-// inside the range; Saturdays and Sundays are dropped; the rest are summed per
-// ISO week. Summing is essential: an assignment may be stored as several rows
-// whose hours_per_day add up to the real figure.
+// Rows overlapping the range are first collapsed per (person, start, end):
+// an assignment may be stored as several rows whose hours_per_day add up to
+// the real figure, and collapsing before expanding avoids generating the same
+// days many times (about 6x faster on the seed; totals are unchanged because
+// it is still a plain sum). Each span is then expanded to the days it covers
+// inside the range, Saturdays and Sundays are dropped, and the rest are
+// summed per ISO week.
 //
 // Days are produced with integer date arithmetic rather than timestamps, so
 // the session time zone can never shift a day across a week boundary.
 const weeklyAllocationSQL = `
-SELECT a.person_id,
+WITH spans AS (
+    SELECT person_id,
+           greatest(start_date, $2::date) AS first_day,
+           least(end_date, $3::date)      AS last_day,
+           sum(hours_per_day)             AS hours_per_day
+    FROM assignments
+    WHERE person_id = ANY($1::int[])
+      AND start_date <= $3::date
+      AND end_date   >= $2::date
+    GROUP BY person_id, start_date, end_date
+)
+SELECT s.person_id,
        day.d - (extract(isodow FROM day.d)::int - 1) AS week_start,
-       sum(a.hours_per_day)::float8 AS allocated
-FROM assignments a
+       sum(s.hours_per_day)::float8 AS allocated
+FROM spans s
 CROSS JOIN LATERAL (
-    SELECT greatest(a.start_date, $2::date) + n AS d
-    FROM generate_series(0, least(a.end_date, $3::date) - greatest(a.start_date, $2::date)) AS n
+    SELECT s.first_day + n AS d
+    FROM generate_series(0, s.last_day - s.first_day) AS n
 ) AS day
-WHERE a.person_id = ANY($1::int[])
-  AND a.start_date <= $3::date
-  AND a.end_date   >= $2::date
-  AND extract(isodow FROM day.d) < 6
-GROUP BY a.person_id, week_start`
+WHERE extract(isodow FROM day.d) < 6
+GROUP BY s.person_id, week_start`

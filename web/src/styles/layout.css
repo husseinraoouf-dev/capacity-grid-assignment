@@ -1,0 +1,46 @@
+/* App shell, range controls, toolbar and pager. */
+
+main {
+  padding: var(--gutter);
+}
+
+.range-controls,
+.toolbar,
+.pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.range-controls {
+  margin-bottom: var(--space-4);
+}
+
+.range-controls label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.range {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.range-controls .range-error {
+  flex-basis: auto;
+  margin: 0;
+}
+
+.toolbar {
+  justify-content: space-between;
+  margin-bottom: var(--space-2);
+}
+
+.toolbar input[type='search'] {
+  min-width: 16rem;
+}

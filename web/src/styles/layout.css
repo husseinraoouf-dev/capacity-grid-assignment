@@ -1,0 +1,280 @@
+/* App shell, range controls, toolbar and pager. */
+
+.app-main {
+  max-width: var(--page-max);
+  margin: 0 auto;
+  padding: var(--space-5) var(--gutter) var(--space-6);
+}
+
+/* ---- range controls ---------------------------------------------------
+   Wide: one row — [‹ This week ›] [Fit]  From [ ] To [ ]  8 weeks: …
+   Narrow: compact rows — nav buttons share a row, the two dates share a row. */
+
+.range-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  margin-bottom: var(--space-4);
+  padding: var(--space-3);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+}
+
+.range-nav,
+.range-dates {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+/* Joined prev / this / next buttons. */
+.segmented {
+  display: inline-flex;
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-sm);
+}
+
+.segmented > button {
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.segmented > button + button {
+  margin-left: -1px;
+}
+
+.segmented > button:first-child {
+  border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+}
+
+.segmented > button:last-child {
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+
+.segmented > button:hover,
+.segmented > button:focus-visible {
+  position: relative;
+  z-index: 1;
+}
+
+.range-controls label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+}
+
+.range {
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.range-controls .range {
+  margin-left: auto;
+}
+
+.range strong {
+  color: var(--text);
+  font-weight: var(--weight-semibold);
+}
+
+.range-controls .range-error {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+/* Short labels on narrow screens; the accessible name stays the same. */
+.label-short {
+  display: none;
+}
+
+/* ---- toolbar + pager -------------------------------------------------- */
+
+.toolbar,
+.pager {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.toolbar {
+  justify-content: space-between;
+  margin-bottom: var(--space-2);
+}
+
+.toolbar input[type='search'] {
+  flex: 0 1 22rem;
+  min-width: 16rem;
+  padding-left: 2.1rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%238a91a0' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='8.5' cy='8.5' r='5.5'/%3E%3Cpath d='M13 13l4 4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: 0.7rem 50%;
+  background-size: 1rem;
+}
+
+.pager > span {
+  min-width: 7.5rem;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- breakpoints ------------------------------------------------------ */
+
+@media (max-width: 900px) {
+  .range-controls .range {
+    margin-left: 0;
+    flex-basis: 100%;
+  }
+}
+
+@media (max-width: 640px) {
+  .app-main {
+    padding-top: var(--space-4);
+  }
+
+  .page-sub {
+    display: none;
+  }
+
+  .range-controls {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-2);
+    padding: var(--space-2);
+    border-radius: var(--radius-md);
+  }
+
+  .range-nav {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) auto;
+  }
+
+  .range-nav .segmented {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+
+  .range-nav button {
+    min-width: var(--tap);
+    padding: 0 var(--space-2);
+  }
+
+  .range-dates {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .range-dates label {
+    display: grid;
+    gap: 2px;
+    font-size: var(--text-xs);
+  }
+
+  .range-dates input {
+    width: 100%;
+  }
+
+  .range-controls .range {
+    text-align: center;
+    font-size: var(--text-xs);
+  }
+
+  .label-long {
+    display: none;
+  }
+
+  .label-short {
+    display: inline;
+  }
+
+  .toolbar input[type='search'] {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+
+  .pager {
+    flex: 1 1 100%;
+    justify-content: space-between;
+  }
+
+  .pager > button {
+    min-width: var(--tap);
+  }
+}
+
+/* ---- app bar ---------------------------------------------------------- */
+
+.app-bar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  backdrop-filter: saturate(1.4) blur(10px);
+  border-bottom: 1px solid var(--line);
+}
+
+.app-bar-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  max-width: var(--page-max);
+  margin: 0 auto;
+  padding: var(--space-2) var(--gutter);
+  min-height: 3.25rem;
+}
+
+.logo {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text);
+  --logo-bg: var(--accent);
+  --logo-fg: var(--surface);
+}
+
+.logo-mark {
+  flex: none;
+  display: block;
+  border-radius: 8px;
+  box-shadow: var(--shadow-sm);
+}
+
+.logo-word {
+  font-weight: var(--weight-bold);
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+
+.page-head {
+  display: grid;
+  gap: var(--space-1);
+  margin-bottom: var(--space-4);
+}
+
+.page-sub {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+/* ---- fit to screen ---------------------------------------------------- */
+
+.fit-button {
+  color: var(--accent);
+}
+
+.fit-button [aria-hidden='true'] {
+  font-size: 1.1em;
+  line-height: 1;
+}

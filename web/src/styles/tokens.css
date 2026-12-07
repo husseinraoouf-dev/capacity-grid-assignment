@@ -1,0 +1,187 @@
+/*
+ * Design tokens. Everything visual reads from here, so a theme is just a
+ * different set of values. Light is the default; dark follows the OS unless a
+ * page sets data-theme="light" / data-theme="dark" on <html>.
+ */
+
+:root {
+  color-scheme: light;
+
+  /* ---- type ---- */
+  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', 'Cascadia Code', Menlo, monospace;
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-md: 0.9375rem;
+  --text-lg: 1.125rem;
+  --text-xl: 1.375rem;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+  --leading: 1.45;
+
+  /* ---- spacing (4px scale) ---- */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --gutter: clamp(1rem, 3vw, 2.5rem);
+  --page-max: 110rem;
+
+  /* ---- shape ---- */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-pill: 999px;
+
+  /* ---- motion ---- */
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --fast: 120ms;
+  --slow: 240ms;
+
+  /* ---- controls ---- */
+  --control-h: 2.25rem;
+  --tap: 2.75rem; /* minimum touch target on coarse pointers */
+
+  /* ---- grid geometry (useFitWeeks reads these when not given px) ---- */
+  --col-name-w: 14rem;
+  --col-hours-w: 9.5rem;
+  --col-week-min: 4.75rem;
+
+  /* ---- colour: surfaces ---- */
+  --bg: #f4f5f8;
+  --surface: #ffffff;
+  --surface-2: #f8f9fb;
+  --surface-sunken: #eef0f4;
+  --text: #171a21;
+  --muted: #5c6474;
+  --faint: #8a91a0;
+  --line: #e2e5eb;
+  --line-strong: #cdd2db;
+
+  /* ---- colour: brand / interactive ---- */
+  --accent: #4f46e5;
+  --accent-hover: #4338ca;
+  --accent-soft: #eceafd;
+  --accent-text: #ffffff;
+  --focus: #6366f1;
+
+  /* ---- colour: load bands (sequential, low → high) ---- */
+  --tone-empty-bg: transparent;
+  --tone-light-bg: #e6f4ee;
+  --tone-busy-bg: #d3ede4;
+  --tone-full-bg: #a6dcc9;
+  --tone-text: var(--text);
+  --bar-fill: #2f9e7a;
+  --bar-track: color-mix(in srgb, var(--text) 8%, transparent);
+
+  /* ---- colour: over capacity (never the only signal: ▲ + bold too) ---- */
+  --over-bg: #fde4e3;
+  --over-fg: #b4141c;
+  --over-strong: #e5484d;
+
+  /* ---- colour: feedback ---- */
+  --current: color-mix(in srgb, #f5b400 16%, transparent);
+  --current-edge: #e0a100;
+  --error-bg: #fff1e6;
+  --error-fg: #8a3b00;
+  --error-line: #f6c79c;
+  --success-fg: #18794e;
+
+  /* ---- elevation ---- */
+  --shadow-sm: 0 1px 2px rgb(16 24 40 / 6%);
+  --shadow-md: 0 1px 2px rgb(16 24 40 / 6%), 0 4px 12px rgb(16 24 40 / 8%);
+  --shadow-lg: 0 12px 32px rgb(16 24 40 / 16%), 0 2px 6px rgb(16 24 40 / 8%);
+  --shadow-sticky: 6px 0 8px -6px rgb(16 24 40 / 16%);
+}
+
+@media (pointer: coarse) {
+  :root {
+    --control-h: var(--tap);
+  }
+}
+
+@media (max-width: 640px) {
+  :root {
+    --col-name-w: 8.5rem;
+    --col-hours-w: 6rem;
+    --col-week-min: 4.25rem;
+    --control-h: var(--tap);
+  }
+}
+
+/* Dark palette. Duplicated under the media query and the explicit attribute
+   so either the OS or the page can choose it. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+    --bg: #0e1015;
+    --surface: #161920;
+    --surface-2: #1b1f27;
+    --surface-sunken: #12141a;
+    --text: #e8eaf0;
+    --muted: #a0a7b5;
+    --faint: #737b8b;
+    --line: #262b35;
+    --line-strong: #353b48;
+    --accent: #8b87ff;
+    --accent-hover: #a5a2ff;
+    --accent-soft: #24234a;
+    --accent-text: #0e1015;
+    --focus: #a5a2ff;
+    --tone-light-bg: #162c23;
+    --tone-busy-bg: #18382c;
+    --tone-full-bg: #1f5440;
+    --bar-fill: #4cc79b;
+    --over-bg: #3d1517;
+    --over-fg: #ffb3ae;
+    --over-strong: #ff6369;
+    --current: color-mix(in srgb, #f5b400 12%, transparent);
+    --current-edge: #c08a00;
+    --error-bg: #34210f;
+    --error-fg: #ffcf9e;
+    --error-line: #6b4316;
+    --success-fg: #4cc38a;
+    --shadow-sm: 0 1px 2px rgb(0 0 0 / 40%);
+    --shadow-md: 0 1px 2px rgb(0 0 0 / 40%), 0 6px 16px rgb(0 0 0 / 35%);
+    --shadow-lg: 0 16px 40px rgb(0 0 0 / 55%), 0 2px 6px rgb(0 0 0 / 40%);
+    --shadow-sticky: 6px 0 8px -6px rgb(0 0 0 / 60%);
+  }
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #0e1015;
+  --surface: #161920;
+  --surface-2: #1b1f27;
+  --surface-sunken: #12141a;
+  --text: #e8eaf0;
+  --muted: #a0a7b5;
+  --faint: #737b8b;
+  --line: #262b35;
+  --line-strong: #353b48;
+  --accent: #8b87ff;
+  --accent-hover: #a5a2ff;
+  --accent-soft: #24234a;
+  --accent-text: #0e1015;
+  --focus: #a5a2ff;
+  --tone-light-bg: #162c23;
+  --tone-busy-bg: #18382c;
+  --tone-full-bg: #1f5440;
+  --bar-fill: #4cc79b;
+  --over-bg: #3d1517;
+  --over-fg: #ffb3ae;
+  --over-strong: #ff6369;
+  --current: color-mix(in srgb, #f5b400 12%, transparent);
+  --current-edge: #c08a00;
+  --error-bg: #34210f;
+  --error-fg: #ffcf9e;
+  --error-line: #6b4316;
+  --success-fg: #4cc38a;
+  --shadow-sm: 0 1px 2px rgb(0 0 0 / 40%);
+  --shadow-md: 0 1px 2px rgb(0 0 0 / 40%), 0 6px 16px rgb(0 0 0 / 35%);
+  --shadow-lg: 0 16px 40px rgb(0 0 0 / 55%), 0 2px 6px rgb(0 0 0 / 40%);
+  --shadow-sticky: 6px 0 8px -6px rgb(0 0 0 / 60%);
+}

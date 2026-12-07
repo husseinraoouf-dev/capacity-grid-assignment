@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { CapacityGrid } from './CapacityGrid'
 import { RangeControls } from './RangeControls'
 import { isISODate, type Range } from './dates'
+import { Logo } from './ui/Logo'
+import { readCssWidths, useFitWeeks } from './ui/useFitWeeks'
 
 // Opens on the weeks the seed's hand-written people are booked in. The range
 // is mirrored to the URL so a view can be reloaded or shared.
@@ -16,6 +18,13 @@ function rangeFromURL(): Range {
 
 export function App() {
   const [range, setRange] = useState<Range>(rangeFromURL)
+  // The grid fills this box, so its width decides how many weeks fit. Column
+  // widths come from the CSS tokens, which narrow on phones.
+  const gridBox = useRef<HTMLDivElement>(null)
+  const fitWeeks = useFitWeeks(gridBox, {
+    ...readCssWidths(document.documentElement),
+    max: 26, // past half a year, "fit" stops being a useful default
+  })
 
   useEffect(() => {
     const url = new URL(window.location.href)
@@ -25,10 +34,22 @@ export function App() {
   }, [range])
 
   return (
-    <main>
-      <h1>Team capacity</h1>
-      <RangeControls range={range} onChange={setRange} />
-      <CapacityGrid from={range.from} to={range.to} />
-    </main>
+    <>
+      <header className="app-bar">
+        <div className="app-bar-inner">
+          <Logo size={30} />
+        </div>
+      </header>
+      <main className="app-main">
+        <div className="page-head">
+          <h1>Team capacity</h1>
+          <p className="page-sub">Who is booked, and who is over, week by week.</p>
+        </div>
+        <RangeControls range={range} onChange={setRange} fitWeeks={fitWeeks} />
+        <div ref={gridBox}>
+          <CapacityGrid from={range.from} to={range.to} />
+        </div>
+      </main>
+    </>
   )
 }

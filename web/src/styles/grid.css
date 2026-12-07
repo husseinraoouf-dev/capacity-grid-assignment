@@ -38,7 +38,10 @@
   top: calc(var(--app-bar-h, 0px) + var(--filter-bar-h, 0px));
   z-index: 10;
   overflow: hidden;
-  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  /* Opaque and square: once pinned mid-table, rounded transparent corners let
+     the rows scrolling underneath show through. At the top of the table the
+     frame's own rounded clip (overflow: clip) still rounds these corners. */
+  background: var(--surface-2);
 }
 
 .grid-body {

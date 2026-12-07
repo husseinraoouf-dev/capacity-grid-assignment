@@ -562,3 +562,48 @@ table.grid tbody td.cell {
     padding-right: 6px;
   }
 }
+
+/* ---- header follows the body on the compositor -----------------------
+   A scroll-driven animation ties the header table's translateX to the
+   body's sideways scroll, so both move in the same frame (a JS scroll
+   handler trails trackpad/touch scrolling by a frame). The pinned name
+   header gets the opposite shift so it stays put. --grid-scroll-max is
+   the body's scrollable width, set by CapacityGrid. Browsers without
+   scroll timelines fall back to the JS sync. */
+@supports (animation-timeline: scroll()) {
+  .grid-frame {
+    timeline-scope: --grid-x;
+  }
+
+  .grid-body {
+    scroll-timeline: --grid-x x;
+  }
+
+  .grid-head > table {
+    animation: grid-head-follow linear both;
+    animation-timeline: --grid-x;
+  }
+
+  .grid-head th.col-name {
+    animation: grid-head-pin linear both;
+    animation-timeline: --grid-x;
+  }
+}
+
+@keyframes grid-head-follow {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(calc(-1 * var(--grid-scroll-max, 0px)));
+  }
+}
+
+@keyframes grid-head-pin {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(var(--grid-scroll-max, 0px));
+  }
+}

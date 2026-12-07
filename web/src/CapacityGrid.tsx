@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react'
 import type { Person, WeekCell } from './api'
 import { cellTone, describeCell, formatHours } from './cells'
 import { formatDate, formatMonthDay, mondayOf, today, type ISODate } from './dates'
@@ -25,6 +25,28 @@ type Props = {
   rowHeight?: number
   /** When idle, prefetch what Previous/Next week would show (on by default). */
   prefetchAdjacent?: boolean
+}
+
+/** True where the header can follow the body's sideways scroll in CSS (scroll-driven animations). */
+const HEADER_FOLLOWS_IN_CSS = typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('animation-timeline: scroll()')
+
+/**
+ * Publish how far the body can scroll sideways as --grid-scroll-max on the
+ * grid frame: the header's scroll-driven animation maps 0..100% of the body's
+ * scroll to 0..that many px. Changes only on resize or a new range.
+ */
+function useScrollMax(bodyRef: RefObject<HTMLDivElement | null>, columns: number) {
+  useLayoutEffect(() => {
+    const body = bodyRef.current
+    const frame = body?.parentElement
+    if (!body || !frame) return
+    const measure = () => frame.style.setProperty('--grid-scroll-max', `${Math.max(0, body.scrollWidth - body.clientWidth)}px`)
+    measure()
+    const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null
+    ro?.observe(body)
+    if (body.firstElementChild) ro?.observe(body.firstElementChild)
+    return () => ro?.disconnect()
+  }, [bodyRef, columns])
 }
 
 /** Fallback when the --row-h token can't be read (e.g. jsdom). */
@@ -157,14 +179,23 @@ export function CapacityGrid({
   const dismissToast = useCallback(() => setToast(null), [])
 
   // ---- sideways scroll: body, header strip and the pinned scrollbar move together ----
+  //
+  // Trackpads and touch scroll the body on the compositor thread; a header
+  // that follows via a JS scroll handler trails it by a frame, so mid-scroll
+  // the header's columns don't line up with the body's at the pinned column.
+  // Where supported, a CSS scroll-driven animation moves the header from the
+  // body's scroll position on the compositor instead (styles/grid.css), and
+  // JS only publishes how far the body can scroll. Elsewhere, JS syncs it.
   const headRef = useRef<HTMLDivElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
   const barRef = useRef<HTMLDivElement>(null)
   const syncScroll = useCallback((source: HTMLElement) => {
-    for (const el of [headRef.current, bodyRef.current, barRef.current]) {
+    const targets = HEADER_FOLLOWS_IN_CSS ? [bodyRef.current, barRef.current] : [headRef.current, bodyRef.current, barRef.current]
+    for (const el of targets) {
       if (el && el !== source && el.scrollLeft !== source.scrollLeft) el.scrollLeft = source.scrollLeft
     }
   }, [])
+  useScrollMax(bodyRef, weeks.length)
   // Header and body are separate tables; the same columns and minimum width
   // make them lay out identically.
   const tableStyle: CSSProperties = {

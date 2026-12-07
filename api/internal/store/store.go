@@ -57,6 +57,26 @@ func (s *Store) PeoplePage(ctx context.Context, search string, limit, offset int
 	return s.people(ctx, peoplePageSQL, search, limit, offset)
 }
 
+const matchingPeopleSQL = `
+SELECT id, name, weekly_hours::float8
+FROM people
+WHERE strpos(lower(name), lower($1)) > 0
+ORDER BY name, id`
+
+func (s *Store) MatchingPeople(ctx context.Context, search string) ([]capacity.Person, error) {
+	return s.people(ctx, matchingPeopleSQL, search)
+}
+
+const peopleByIDSQL = `
+SELECT id, name, weekly_hours::float8
+FROM people
+WHERE id = ANY($1::int[])
+ORDER BY name, id`
+
+func (s *Store) PeopleByID(ctx context.Context, ids []int) ([]capacity.Person, error) {
+	return s.people(ctx, peopleByIDSQL, ids)
+}
+
 func (s *Store) people(ctx context.Context, sql string, args ...any) ([]capacity.Person, error) {
 	rows, err := s.db.Query(ctx, sql, args...)
 	if err != nil {
@@ -153,4 +173,55 @@ func (s *Store) UpdateWeeklyHours(ctx context.Context, id int, hours float64) (c
 		return p, fmt.Errorf("update weekly hours: %w", err)
 	}
 	return p, nil
+}
+
+const personExistsSQL = `SELECT EXISTS (SELECT 1 FROM people WHERE id = $1)`
+
+// projectHoursSQL is weeklyAllocationSQL for one person and week, grouped by
+// project instead of by week: same span collapsing, same weekday rule.
+const projectHoursSQL = `
+WITH spans AS (
+    SELECT project_id,
+           greatest(start_date, $2::date) AS first_day,
+           least(end_date, $3::date)      AS last_day,
+           sum(hours_per_day)             AS hours_per_day
+    FROM assignments
+    WHERE person_id = $1
+      AND start_date <= $3::date
+      AND end_date   >= $2::date
+    GROUP BY project_id, start_date, end_date
+)
+SELECT p.id, p.name, sum(s.hours_per_day)::float8 AS hours
+FROM spans s
+JOIN projects p ON p.id = s.project_id
+CROSS JOIN LATERAL (
+    SELECT s.first_day + n AS d
+    FROM generate_series(0, s.last_day - s.first_day) AS n
+) AS day
+WHERE extract(isodow FROM day.d) < 6
+GROUP BY p.id, p.name
+ORDER BY hours DESC, p.name`
+
+func (s *Store) ProjectHours(ctx context.Context, personID int, week capacity.WeekRange) ([]capacity.ProjectHours, error) {
+	var exists bool
+	if err := s.db.QueryRow(ctx, personExistsSQL, personID).Scan(&exists); err != nil {
+		return nil, fmt.Errorf("person exists: %w", err)
+	}
+	if !exists {
+		return nil, capacity.ErrNotFound
+	}
+
+	rows, err := s.db.Query(ctx, projectHoursSQL, personID, week.From, week.To)
+	if err != nil {
+		return nil, fmt.Errorf("project hours: %w", err)
+	}
+	projects, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (capacity.ProjectHours, error) {
+		var p capacity.ProjectHours
+		err := r.Scan(&p.ID, &p.Name, &p.Hours)
+		return p, err
+	})
+	if err != nil {
+		return nil, fmt.Errorf("project hours: %w", err)
+	}
+	return projects, nil
 }

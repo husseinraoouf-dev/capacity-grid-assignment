@@ -22,8 +22,11 @@ func New(svc *capacity.Service) *Server {
 func (s *Server) Routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/health", s.handleHealth)
-	mux.HandleFunc("GET /api/capacity", s.handleCapacity)
+	mux.HandleFunc("GET /api/people", s.handleListPeople)
 	mux.HandleFunc("PATCH /api/people/{id}", s.handleUpdatePerson)
+	mux.HandleFunc("GET /api/people/{id}/projects", s.handlePersonProjects)
+	mux.HandleFunc("GET /api/capacity", s.handleCapacity)
+	mux.HandleFunc("GET /api/capacity/summary", s.handleSummary)
 	return mux
 }
 

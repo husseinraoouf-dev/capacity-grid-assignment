@@ -2,29 +2,17 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"log"
 	"net/http"
 	"os"
 	"time"
 
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
+	"capacity/api/internal/capacity"
+	"capacity/api/internal/httpapi"
+	"capacity/api/internal/store"
+
 	"github.com/jackc/pgx/v5/pgxpool"
 )
-
-// dbtx is the slice of pgx the handlers use. Both *pgxpool.Pool and pgx.Tx
-// satisfy it, which lets tests run every request inside a rolled-back
-// transaction.
-type dbtx interface {
-	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
-	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
-	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
-}
-
-type server struct {
-	db dbtx
-}
 
 func main() {
 	ctx := context.Background()
@@ -50,42 +38,10 @@ func main() {
 		log.Fatalf("ping: %v", err)
 	}
 
-	s := &server{db: db}
+	// Wiring: Postgres store -> capacity rules -> HTTP.
+	svc := capacity.NewService(store.New(db))
+	api := httpapi.New(svc)
 
 	log.Println("listening on :8080")
-	log.Fatal(http.ListenAndServe(":8080", s.routes()))
-}
-
-func (s *server) routes() http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/health", s.handleHealth)
-	mux.HandleFunc("GET /api/capacity", s.handleCapacity)
-	mux.HandleFunc("PATCH /api/people/{id}", s.handleUpdatePerson)
-	return mux
-}
-
-func (s *server) handleHealth(w http.ResponseWriter, r *http.Request) {
-	var people int
-	if err := s.db.QueryRow(r.Context(), `SELECT count(*) FROM people`).Scan(&people); err != nil {
-		http.Error(w, err.Error(), http.StatusInternalServerError)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "people": people})
-}
-
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
-}
-
-// writeError sends {"error": msg}. Server-side failures are logged in full and
-// reported to the client generically, so SQL details don't leak.
-func writeError(w http.ResponseWriter, status int, msg string) {
-	writeJSON(w, status, map[string]string{"error": msg})
-}
-
-func writeServerError(w http.ResponseWriter, r *http.Request, err error) {
-	log.Printf("%s %s: %v", r.Method, r.URL.Path, err)
-	writeError(w, http.StatusInternalServerError, "internal error")
+	log.Fatal(http.ListenAndServe(":8080", api.Routes()))
 }

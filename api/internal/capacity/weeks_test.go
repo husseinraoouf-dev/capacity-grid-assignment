@@ -1,4 +1,4 @@
-package main
+package capacity
 
 import (
 	"testing"
@@ -22,7 +22,7 @@ func TestParseWeekRange(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			r, err := parseWeekRange(tt.from, tt.to)
+			r, err := ParseWeekRange(tt.from, tt.to)
 			if err != nil {
 				t.Fatalf("unexpected error: %v", err)
 			}
@@ -62,8 +62,8 @@ func TestParseWeekRangeRejects(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if _, err := parseWeekRange(tt.from, tt.to); err == nil {
-				t.Fatalf("parseWeekRange(%q, %q) succeeded, want error", tt.from, tt.to)
+			if _, err := ParseWeekRange(tt.from, tt.to); err == nil {
+				t.Fatalf("ParseWeekRange(%q, %q) succeeded, want error", tt.from, tt.to)
 			}
 		})
 	}
@@ -71,11 +71,11 @@ func TestParseWeekRangeRejects(t *testing.T) {
 
 func TestParseWeekRangeAcceptsTwoYears(t *testing.T) {
 	// Production keeps up to two years of history; a full two-year view must fit.
-	r, err := parseWeekRange("2025-01-01", "2026-12-31")
+	r, err := ParseWeekRange("2025-01-01", "2026-12-31")
 	if err != nil {
 		t.Fatalf("two-year range rejected: %v", err)
 	}
-	if len(r.Weeks) > maxWeeks {
-		t.Fatalf("got %d weeks, cap is %d", len(r.Weeks), maxWeeks)
+	if len(r.Weeks) > MaxWeeks {
+		t.Fatalf("got %d weeks, cap is %d", len(r.Weeks), MaxWeeks)
 	}
 }

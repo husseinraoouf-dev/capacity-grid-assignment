@@ -1,4 +1,4 @@
-package main
+package httpapi
 
 import (
 	"context"
@@ -9,6 +9,9 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"capacity/api/internal/capacity"
+	"capacity/api/internal/store"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -37,7 +40,7 @@ func newTestServer(t *testing.T) http.Handler {
 	}
 	t.Cleanup(func() { _ = tx.Rollback(ctx) })
 
-	return (&server{db: tx}).routes()
+	return New(capacity.NewService(store.New(tx))).Routes()
 }
 
 func do(t *testing.T, h http.Handler, method, path, body string) *httptest.ResponseRecorder {

@@ -160,32 +160,3 @@ export function updateWeeklyHours(id: number, weeklyHours: number, range?: { fro
     body: JSON.stringify({ weeklyHours }),
   })
 }
-
-// ---- legacy (removed once the grid reads through ./data) -------------------
-
-export type PersonCapacity = Person & { weeks: WeekCell[] }
-export type CapacityParams = { from: ISODate; to: ISODate; q: string; limit: number; offset: number }
-export type CapacityResponse = {
-  from: ISODate
-  to: ISODate
-  weeks: ISODate[]
-  total: number
-  limit: number
-  offset: number
-  people: PersonCapacity[]
-}
-
-export async function fetchCapacity(p: CapacityParams, signal?: AbortSignal): Promise<CapacityResponse> {
-  const page = await fetchPeoplePage({ q: p.q, overOnly: false, from: p.from, to: p.to }, p.offset, p.limit, signal)
-  const base = { total: page.total, limit: p.limit, offset: p.offset }
-  if (page.people.length === 0) return { from: p.from, to: p.to, weeks: [], ...base, people: [] }
-  const cells = await fetchCells(page.people.map((x) => x.id), p.from, p.to, signal)
-  const byId = new Map(cells.people.map((c) => [c.id, c.weeks]))
-  return {
-    from: cells.from,
-    to: cells.to,
-    weeks: cells.weeks,
-    ...base,
-    people: page.people.map((person) => ({ ...person, weeks: byId.get(person.id) ?? [] })),
-  }
-}

@@ -1,47 +1,169 @@
-import { useEffect, useState } from 'react'
-import { updateWeeklyHours, type PersonCapacity } from './api'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { Person, WeekCell } from './api'
 import { cellTone, describeCell, formatHours } from './cells'
 import { formatDate, formatMonthDay, mondayOf, today, type ISODate } from './dates'
-import { useCapacity } from './useCapacity'
-import { WeeklyHoursEditor } from './WeeklyHoursEditor'
+import { PEOPLE_PAGE_SIZE, pageIds, useChunkCells, usePeople, usePrefetchNeighbours, useSummary } from './data/queries'
+import { usePendingHours, useUpdateWeeklyHours } from './data/useUpdateWeeklyHours'
+import { useVirtualRows } from './data/useVirtualRows'
+import { weeksBetween } from './data/weeks'
+import { Toast, type ToastData } from './ui/Toast'
+import { saveFailureMessage, WeeklyHoursEditor, type SaveFailure } from './WeeklyHoursEditor'
 
 type Props = {
   from: ISODate
   to: ISODate
+  /** People per request; also the size of a cell chunk. */
   pageSize?: number
+  /** Only people over capacity somewhere in the range. */
+  overOnly?: boolean
+  /** Fixed row height in px; virtualization depends on every row having it. */
+  rowHeight?: number
+  /** When idle, prefetch what Previous/Next week would show (on by default). */
+  prefetchAdjacent?: boolean
 }
+
+const ROW_HEIGHT = 40
+/** Placeholder rows before the first page, and after the last loaded row while more exist. */
+const INITIAL_SKELETON_ROWS = 12
+const TAIL_SKELETON_ROWS = 3
+
+type Failure = SaveFailure & { seq: number }
 
 // CapacityGrid renders one row per person and one column per week, showing
 // how allocated each person is and making over-allocation obvious.
 //
-// After a weekly-hours edit it refetches the page it is showing rather than
-// patching cells locally: capacity feeds every cell's over-allocation flag,
-// and the server owns that rule. A page is ~50 people, so the refetch is cheap.
-export function CapacityGrid({ from, to, pageSize = 50 }: Props) {
+// Data comes through ./data: people a page at a time (infinite scroll), cells
+// cached per (page of people, week) and fetched only for pages on screen.
+// Rows are virtualized, so a list of 100k people renders ~30 rows.
+// Edits are optimistic; see useUpdateWeeklyHours.
+export function CapacityGrid({
+  from,
+  to,
+  pageSize = PEOPLE_PAGE_SIZE,
+  overOnly = false,
+  rowHeight = ROW_HEIGHT,
+  prefetchAdjacent = true,
+}: Props) {
   const [search, setSearch] = useState('')
   const q = useDebounced(search.trim(), 250)
-  // The page belongs to the search it was chosen for; a new search starts at
-  // the first page without an extra request for the old offset.
-  const [paging, setPaging] = useState({ q, offset: 0 })
-  const offset = paging.q === q ? paging.offset : 0
-  const setOffset = (next: number) => setPaging({ q, offset: next })
-  const [notice, setNotice] = useState('')
+  const weeks = useMemo(() => weeksBetween(from, to), [from, to])
 
-  const { data, error, loading, reload } = useCapacity({ from, to, q, limit: pageSize, offset })
+  const people = usePeople({ q, overOnly, from, to, pageSize })
+  const summary = useSummary({ from, to, q })
+  const pages = people.data?.pages
+  const loaded = useMemo(() => pages?.reduce((n, p) => n + p.people.length, 0) ?? 0, [pages])
+  const total = pages?.[0]?.total ?? 0
+  const hasMore = !!people.hasNextPage
 
-  async function saveHours(person: PersonCapacity, hours: number) {
-    setNotice('') // don't leave an earlier "Saved" next to a new attempt
-    await updateWeeklyHours(person.id, hours) // throws ApiError; the editor shows it
-    const refreshed = await reload()
-    setNotice(
-      refreshed
-        ? `Saved ${person.name}: ${formatHours(hours)}h per week.`
-        : `Saved ${person.name}: ${formatHours(hours)}h per week, but the grid could not refresh.`,
-    )
+  const count = pages ? loaded + (hasMore ? TAIL_SKELETON_ROWS : 0) : INITIAL_SKELETON_ROWS
+  const v = useVirtualRows({ count, rowHeight })
+
+  // A new filter is a new list: start it at the top.
+  const { scrollToTop } = v
+  useEffect(() => scrollToTop(), [q, overOnly, scrollToTop])
+
+  // Load the next page while the last loaded row is still ~2 screens away,
+  // so scrolling rarely reaches the skeleton rows.
+  const { fetchNextPage, isFetching, isPlaceholderData } = people
+  useEffect(() => {
+    if (hasMore && !isFetching && !isPlaceholderData && loaded - v.visibleEnd < 2 * v.viewportRows) {
+      void fetchNextPage()
+    }
+  }, [hasMore, isFetching, isPlaceholderData, loaded, v.visibleEnd, v.viewportRows, fetchNextPage])
+
+  // Every page is full but the last, so row r lives in page floor(r / size).
+  const rowAt = (r: number): { person: Person; chunk: number[] } | undefined => {
+    const page = pages?.[Math.floor(r / pageSize)]
+    const person = page?.people[r % pageSize]
+    return page && person ? { person, chunk: pageIds(page) } : undefined
   }
 
+  // Cells only for the pages that have a rendered row.
+  const firstChunk = Math.floor(v.start / pageSize)
+  const lastChunk = Math.floor((Math.min(v.end, loaded) - 1) / pageSize)
+  const chunks = useMemo(
+    () => (pages ?? []).slice(firstChunk, Math.max(firstChunk, lastChunk + 1)).map(pageIds),
+    [pages, firstChunk, lastChunk],
+  )
+  const cells = useChunkCells(chunks, weeks)
+  usePrefetchNeighbours({
+    people: { q, overOnly, from, to, pageSize },
+    chunks,
+    weeks,
+    // Never compete with what's on screen: only once it has all arrived.
+    ready: !!pages && !isFetching && !isPlaceholderData && cells.settled,
+    enabled: prefetchAdjacent,
+  })
+
+  // ---- editing ----
+  const save = useUpdateWeeklyHours({ from, to })
+  const pending = usePendingHours()
+  const [failures, setFailures] = useState<ReadonlyMap<number, Failure>>(new Map())
+  const [toast, setToast] = useState<ToastData | null>(null)
+  const seq = useRef(0)
+  const { mutateAsync } = save
+
+  const clearFailure = useCallback((id: number) => {
+    setFailures((m) => {
+      if (!m.has(id)) return m
+      const next = new Map(m)
+      next.delete(id)
+      return next
+    })
+  }, [])
+
+  const saveHours = useCallback(
+    (person: Person, hours: number) => {
+      clearFailure(person.id)
+      setToast(null) // don't leave an earlier "saved" next to a new attempt
+      mutateAsync({ person, hours }).then(
+        (res) => {
+          const saved = res.person
+          setToast({
+            id: ++seq.current,
+            message: `${saved.name}: ${formatHours(person.weeklyHours)}h → ${formatHours(saved.weeklyHours)}h/week`,
+            action: { label: 'Undo', onClick: () => saveHours(saved, person.weeklyHours) },
+          })
+        },
+        (err: unknown) => {
+          setFailures((m) =>
+            new Map(m).set(person.id, { draft: String(hours), message: saveFailureMessage(err), seq: ++seq.current }),
+          )
+        },
+      )
+    },
+    [mutateAsync, clearFailure],
+  )
+  const dismissToast = useCallback(() => setToast(null), [])
+
   const thisWeek = mondayOf(today())
-  const overOnPage = data?.people.filter((p) => p.weeks.some((w) => w.overAllocated)).length ?? 0
+  const colSpan = 2 + weeks.length
+  const showTable = !pages || loaded > 0
+
+  const rows = []
+  for (let r = v.start; r < v.end; r++) {
+    const row = r < loaded ? rowAt(r) : undefined
+    if (!row) {
+      rows.push(<SkeletonRow key={`skeleton-${r}`} weeks={weeks} height={rowHeight} />)
+      continue
+    }
+    const { person, chunk } = row
+    const weekCells = weeks.map((w) => cells.get(chunk, w)?.[person.id])
+    rows.push(
+      <PersonRow
+        key={person.id}
+        person={person}
+        weeks={weeks}
+        cells={weekCells}
+        thisWeek={thisWeek}
+        height={rowHeight}
+        pending={pending.has(person.id)}
+        failure={failures.get(person.id)}
+        onSave={saveHours}
+        onCancel={clearFailure}
+      />,
+    )
+  }
 
   return (
     <section className="capacity">
@@ -53,127 +175,184 @@ export function CapacityGrid({ from, to, pageSize = 50 }: Props) {
           onChange={(e) => setSearch(e.target.value)}
           aria-label="Filter people by name"
         />
-        {data && data.total > 0 && (
-          <Pager total={data.total} offset={data.offset} limit={data.limit} onChange={setOffset} />
+        {pages && total > 0 && (
+          <span className="row-count">
+            {total} {total === 1 ? 'person' : 'people'}
+          </span>
         )}
       </div>
 
-      <p className="status" role="status" aria-live="polite">
-        {notice}
-      </p>
+      <div className="status toast-region" role="status" aria-live="polite">
+        <Toast toast={toast} onDismiss={dismissToast} />
+      </div>
 
-      {error && (
+      {people.isError && (
         <div className="banner" role="alert">
-          <span>{data ? `Showing the last loaded data. ${error}` : error}</span>
-          <button type="button" onClick={() => void reload()}>
+          <span>{pages ? `Showing the last loaded data. ${people.error.message}` : people.error.message}</span>
+          <button type="button" onClick={() => void people.refetch()}>
+            Retry
+          </button>
+        </div>
+      )}
+      {cells.isError && (
+        <div className="banner" role="alert">
+          <span>Some weeks didn't load. {cells.error?.message}</span>
+          <button type="button" onClick={cells.retry}>
             Retry
           </button>
         </div>
       )}
 
-      {!data && loading && <p className="placeholder">Loading capacity…</p>}
+      <p className="summary">{summaryText(summary.data, q)}</p>
 
-      {data && data.people.length === 0 && (
+      {pages && loaded === 0 && !people.isFetching && (
         <p className="placeholder">{q ? `No one matches “${q}”.` : 'No people to show.'}</p>
       )}
 
-      {data && data.people.length > 0 && (
-        <>
-          <p className="summary">
-            {overOnPage === 0
-              ? 'Nobody on this page is over capacity in these weeks.'
-              : `${overOnPage} of ${data.people.length} people on this page are over capacity in at least one week.`}
-          </p>
-          <div className={`grid-scroll${loading ? ' is-loading' : ''}`} aria-busy={loading}>
-            <table className="grid">
-              <thead>
-                <tr>
-                  <th scope="col" className="col-name">
-                    Person
+      {showTable && (
+        <div
+          ref={v.ref}
+          className={`grid-scroll${isPlaceholderData ? ' is-loading' : ''}`}
+          aria-busy={people.isFetching}
+        >
+          <table className="grid" aria-rowcount={pages ? total + 1 : undefined}>
+            <thead>
+              <tr>
+                <th scope="col" className="col-name">
+                  Person
+                </th>
+                <th scope="col" className="col-hours">
+                  Hours / week
+                </th>
+                {weeks.map((w, i) => (
+                  <th
+                    key={w}
+                    scope="col"
+                    className={`col-week${w === thisWeek ? ' is-current' : ''}`}
+                    title={`Week of ${formatDate(w)}`}
+                  >
+                    {formatMonthDay(w)}
+                    {(i === 0 || w.slice(0, 4) !== weeks[i - 1].slice(0, 4)) && (
+                      <span className="year">{w.slice(0, 4)}</span>
+                    )}
                   </th>
-                  <th scope="col" className="col-hours">
-                    Hours / week
-                  </th>
-                  {data.weeks.map((w, i) => (
-                    <th
-                      key={w}
-                      scope="col"
-                      className={`col-week${w === thisWeek ? ' is-current' : ''}`}
-                      title={`Week of ${formatDate(w)}`}
-                    >
-                      {formatMonthDay(w)}
-                      {(i === 0 || w.slice(0, 4) !== data.weeks[i - 1].slice(0, 4)) && (
-                        <span className="year">{w.slice(0, 4)}</span>
-                      )}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {data.people.map((p) => (
-                  <tr key={p.id}>
-                    <th scope="row" className="col-name" dir="auto">
-                      {p.name}
-                    </th>
-                    <td className="col-hours">
-                      <WeeklyHoursEditor
-                        name={p.name}
-                        weeklyHours={p.weeklyHours}
-                        onSave={(h) => saveHours(p, h)}
-                      />
-                    </td>
-                    {p.weeks.map((cell, i) => (
-                      <td
-                        key={data.weeks[i]}
-                        className={`cell tone-${cellTone(cell)}${data.weeks[i] === thisWeek ? ' is-current' : ''}`}
-                        title={describeCell(cell)}
-                      >
-                        {cell.overAllocated && (
-                          <span className="over-mark" aria-hidden="true">
-                            ▲
-                          </span>
-                        )}
-                        <span className="alloc">{formatHours(cell.allocated)}</span>
-                        <span className="cap">/{formatHours(cell.capacity)}</span>
-                        <span className="visually-hidden">{cell.overAllocated ? ' hours, over capacity' : ' hours'}</span>
-                      </td>
-                    ))}
-                  </tr>
                 ))}
-              </tbody>
-            </table>
-          </div>
-          <Legend />
-        </>
+              </tr>
+            </thead>
+            <tbody>
+              {v.padTop > 0 && <SpacerRow height={v.padTop} colSpan={colSpan} />}
+              {rows}
+              {v.padBottom > 0 && <SpacerRow height={v.padBottom} colSpan={colSpan} />}
+            </tbody>
+          </table>
+        </div>
       )}
+      {showTable && <Legend />}
     </section>
   )
 }
 
-function Pager({
-  total,
-  offset,
-  limit,
-  onChange,
-}: {
-  total: number
-  offset: number
-  limit: number
-  onChange: (offset: number) => void
-}) {
-  const last = Math.min(offset + limit, total)
+function summaryText(s: { people: number; overPeople: number } | undefined, q: string): string {
+  if (!s) return ' ' // hold the line's height until it arrives
+  if (s.people === 0) return ' '
+  const who = q ? ` matching “${q}”` : ''
+  if (s.overPeople === 0) return `Nobody${who} is over capacity in these weeks.`
+  return `${s.overPeople} of ${s.people} people${who} are over capacity in at least one week.`
+}
+
+type RowProps = {
+  person: Person
+  weeks: ISODate[]
+  cells: (WeekCell | undefined)[]
+  thisWeek: ISODate
+  height: number
+  pending: boolean
+  failure: Failure | undefined
+  onSave: (person: Person, hours: number) => void
+  onCancel: (id: number) => void
+}
+
+function PersonRow({
+  person,
+  weeks,
+  cells,
+  thisWeek,
+  height,
+  pending,
+  failure,
+  onSave,
+  onCancel,
+}: RowProps) {
   return (
-    <nav className="pager" aria-label="People pages">
-      <button type="button" onClick={() => onChange(Math.max(0, offset - limit))} disabled={offset === 0}>
-        ← Prev
-      </button>
-      <span>
-        {offset + 1}–{last} of {total}
-      </span>
-      <button type="button" onClick={() => onChange(offset + limit)} disabled={last >= total}>
-        Next →
-      </button>
-    </nav>
+    <tr style={{ height }} className={pending ? 'is-pending' : undefined}>
+      <th scope="row" className="col-name" dir="auto">
+        {person.name}
+      </th>
+      <td className="col-hours">
+        <WeeklyHoursEditor
+          key={failure ? `failed-${failure.seq}` : 'idle'}
+          name={person.name}
+          weeklyHours={person.weeklyHours}
+          failure={failure}
+          onSave={(h) => onSave(person, h)}
+          onCancel={() => onCancel(person.id)}
+        />
+      </td>
+      {weeks.map((w, i) => {
+        const cell = cells[i]
+        const current = w === thisWeek ? ' is-current' : ''
+        if (!cell) {
+          return (
+            <td key={w} className={`cell cell-loading${current}`}>
+              <span className="cell-skeleton" aria-hidden="true" />
+              <span className="visually-hidden">Loading</span>
+            </td>
+          )
+        }
+        return (
+          <td
+            key={w}
+            className={`cell tone-${cellTone(cell)}${current}${pending ? ' is-pending' : ''}`}
+            title={pending ? `${describeCell(cell)} (saving…)` : describeCell(cell)}
+          >
+            {cell.overAllocated && (
+              <span className="over-mark" aria-hidden="true">
+                ▲
+              </span>
+            )}
+            <span className="alloc">{formatHours(cell.allocated)}</span>
+            <span className="cap">/{formatHours(cell.capacity)}</span>
+            <span className="visually-hidden">{cell.overAllocated ? ' hours, over capacity' : ' hours'}</span>
+          </td>
+        )
+      })}
+    </tr>
+  )
+}
+
+function SkeletonRow({ weeks, height }: { weeks: ISODate[]; height: number }) {
+  return (
+    <tr className="skeleton-row" style={{ height }} aria-hidden="true">
+      <th className="col-name">
+        <span className="skeleton-bar" />
+      </th>
+      <td className="col-hours">
+        <span className="skeleton-bar" />
+      </td>
+      {weeks.map((w) => (
+        <td key={w} className="cell cell-loading">
+          <span className="cell-skeleton" />
+        </td>
+      ))}
+    </tr>
+  )
+}
+
+function SpacerRow({ height, colSpan }: { height: number; colSpan: number }) {
+  return (
+    <tr className="spacer-row" aria-hidden="true" style={{ height }}>
+      <td colSpan={colSpan} style={{ padding: 0, border: 0 }} />
+    </tr>
   )
 }
 

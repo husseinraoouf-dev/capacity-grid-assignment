@@ -1,38 +1,90 @@
 import '@testing-library/jest-dom/vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { QueryClientProvider } from '@tanstack/react-query'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import type { ComponentProps } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { CapacityResponse } from './api'
+import type { Person } from './api'
 import { CapacityGrid } from './CapacityGrid'
-
-function view(weeklyHours: number): CapacityResponse {
-  const week = (allocated: number) => ({ allocated, capacity: weeklyHours, overAllocated: allocated > weeklyHours })
-  return {
-    from: '2025-12-29',
-    to: '2026-01-11',
-    weeks: ['2025-12-29', '2026-01-05'],
-    total: 1,
-    limit: 50,
-    offset: 0,
-    people: [{ id: 1, name: 'Ana Ferreira', weeklyHours, weeks: [week(40), week(30)] }],
-  }
-}
-
-/** Serves the split API from one combined view: /api/people then /api/capacity?ids=. */
-function serveView(url: string, v: CapacityResponse): Response {
-  if (url.startsWith('/api/people')) {
-    return json(200, { total: v.total, limit: v.limit, offset: v.offset, people: v.people.map(({ weeks: _w, ...p }) => p) })
-  }
-  return json(200, { from: v.from, to: v.to, weeks: v.weeks, people: v.people.map((p) => ({ id: p.id, weeks: p.weeks })) })
-}
+import { createQueryClient } from './data/queryClient'
+import { weeksBetween } from './data/weeks'
 
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 
+type PatchHandler = (id: number, hours: number) => Response | Promise<Response>
+
+/**
+ * A fake of the split API over an in-memory team. Ana is booked 40h in the
+ * week of 2025-12-29 and 30h the week after; everyone else is free.
+ */
+function fakeServer({ total = 1 }: { total?: number } = {}) {
+  const people: Person[] = [{ id: 1, name: 'Ana Ferreira', weeklyHours: 40 }]
+  for (let i = 2; i <= total; i++) people.push({ id: i, name: `Person ${String(i).padStart(5, '0')}`, weeklyHours: 40 })
+  const byId = new Map(people.map((p) => [p.id, p]))
+  const allocated = (id: number, week: string) => (id !== 1 ? 0 : week === '2025-12-29' ? 40 : week === '2026-01-05' ? 30 : 0)
+  const cell = (id: number, week: string) => {
+    const a = allocated(id, week)
+    const cap = byId.get(id)!.weeklyHours
+    return { allocated: a, capacity: cap, overAllocated: a > cap }
+  }
+  const server = {
+    people,
+    /** Override to fail or delay saves. Default: store and answer. */
+    patch: null as PatchHandler | null,
+    /** When set, cell requests wait for it. */
+    cellsGate: null as Promise<void> | null,
+    async handle(url: string, init?: RequestInit): Promise<Response> {
+      const u = new URL(url, 'http://test')
+      const qs = u.searchParams
+      if (init?.method === 'PATCH') {
+        const id = Number(u.pathname.split('/').pop())
+        const hours = JSON.parse(String(init.body)).weeklyHours as number
+        if (server.patch) return server.patch(id, hours)
+        return server.store(id, hours, qs.get('from')!, qs.get('to')!)
+      }
+      if (u.pathname === '/api/people') {
+        const offset = Number(qs.get('offset') ?? 0)
+        const limit = Number(qs.get('limit') ?? 50)
+        return json(200, { total: people.length, limit, offset, people: people.slice(offset, offset + limit) })
+      }
+      if (u.pathname === '/api/capacity/summary') {
+        return json(200, { from: qs.get('from'), to: qs.get('to'), people: people.length, overPeople: 0, allocatedHours: 0, capacityHours: 0 })
+      }
+      if (u.pathname === '/api/capacity') {
+        if (server.cellsGate) await server.cellsGate
+        const weeks = weeksBetween(qs.get('from')!, qs.get('to')!)
+        const ids = qs.get('ids')!.split(',').map(Number)
+        return json(200, {
+          from: weeks[0],
+          to: qs.get('to'),
+          weeks,
+          people: ids.map((id) => ({ id, weeks: weeks.map((w) => cell(id, w)) })),
+        })
+      }
+      return json(404, { error: 'not found' })
+    },
+    store(id: number, hours: number, from: string, to: string): Response {
+      const p = byId.get(id)!
+      p.weeklyHours = hours
+      const weeks = weeksBetween(from, to)
+      return json(200, { person: { ...p }, from, to, weeks, cells: weeks.map((w) => cell(id, w)) })
+    },
+  }
+  return server
+}
+
 let fetchMock: ReturnType<typeof vi.fn>
+let server: ReturnType<typeof fakeServer>
+
+function serve(s: ReturnType<typeof fakeServer>) {
+  server = s
+  fetchMock.mockImplementation((url: string, init?: RequestInit) => server.handle(url, init))
+}
 
 beforeEach(() => {
   fetchMock = vi.fn()
   vi.stubGlobal('fetch', fetchMock)
+  serve(fakeServer())
 })
 
 afterEach(() => {
@@ -40,8 +92,33 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+const RANGE = { from: '2025-12-29', to: '2026-01-11' }
+
+function renderGrid(props: Partial<ComponentProps<typeof CapacityGrid>> = {}) {
+  const client = createQueryClient()
+  const ui = (p: Partial<ComponentProps<typeof CapacityGrid>>) => (
+    <QueryClientProvider client={client}>
+      <CapacityGrid {...RANGE} prefetchAdjacent={false} {...props} {...p} />
+    </QueryClientProvider>
+  )
+  const r = render(ui({}))
+  return { rerender: (p: Partial<ComponentProps<typeof CapacityGrid>>) => r.rerender(ui(p)), client }
+}
+
+const urls = () => fetchMock.mock.calls.map(([url]) => String(url))
 const patchCalls = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'PATCH')
 const getCalls = () => fetchMock.mock.calls.filter(([, init]) => !init?.method)
+const cellCalls = () => urls().filter((u) => u.startsWith('/api/capacity?'))
+const summaryCalls = () => urls().filter((u) => u.startsWith('/api/capacity/summary'))
+const peopleCalls = () => urls().filter((u) => u.startsWith('/api/people?'))
+
+/** Resolves when a function is called; lets a test hold a PATCH open. */
+function deferred<T>() {
+  let resolve!: (v: T) => void
+  let reject!: (e: unknown) => void
+  const promise = new Promise<T>((res, rej) => ((resolve = res), (reject = rej)))
+  return { promise, resolve, reject }
+}
 
 async function editHours(value: string) {
   fireEvent.click(await screen.findByRole('button', { name: 'Edit weekly hours for Ana Ferreira' }))
@@ -49,75 +126,229 @@ async function editHours(value: string) {
   fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 }
 
-function anaRow() {
-  return screen.getByRole('row', { name: /Ana Ferreira/ })
+const anaRow = () => screen.getByRole('row', { name: /Ana Ferreira/ })
+const anaCells = () => within(anaRow()).getAllByRole('cell').slice(1) // [0] is the hours editor
+
+async function loaded() {
+  await waitFor(() => expect(anaCells()[0]).toHaveTextContent('40/40'))
 }
 
-describe('CapacityGrid editing', () => {
-  it('shows why a save failed and leaves the numbers alone', async () => {
-    fetchMock.mockImplementation(async (_url: string, init?: RequestInit) =>
-      init?.method === 'PATCH' ? json(400, { error: 'weeklyHours must be between 0 and 168' }) : serveView(_url, view(40)),
-    )
-    render(<CapacityGrid from="2025-12-29" to="2026-01-11" />)
-
-    await editHours('200')
-
-    expect(await screen.findByRole('alert')).toHaveTextContent('Not saved. weeklyHours must be between 0 and 168')
-    // The editor stays open with what the manager typed, ready to fix.
-    expect(screen.getByLabelText('Weekly hours for Ana Ferreira')).toHaveValue(200)
-    // Nothing was refetched, and nothing on screen claims the save happened.
-    expect(getCalls()).toHaveLength(2)
-    expect(within(anaRow()).queryByText(/over capacity/)).not.toBeInTheDocument()
-    expect(screen.getByRole('status')).toHaveTextContent('')
+describe('CapacityGrid loading', () => {
+  it('first load: one request each for people, cells and summary', async () => {
+    renderGrid()
+    await loaded()
+    await waitFor(() => expect(summaryCalls()).toHaveLength(1))
+    expect(peopleCalls()).toHaveLength(1)
+    expect(cellCalls()).toEqual(['/api/capacity?from=2025-12-29&to=2026-01-11&ids=1'])
+    expect(anaCells()[1]).toHaveTextContent('30/40')
   })
 
-  it('reports an unreachable server as such', async () => {
-    fetchMock.mockImplementation(async (_url: string, init?: RequestInit) => {
-      if (init?.method === 'PATCH') throw new TypeError('Failed to fetch')
-      return serveView(_url, view(40))
+  it('next week fetches only the new week; going back costs nothing', async () => {
+    const { rerender } = renderGrid()
+    await loaded()
+    await waitFor(() => expect(summaryCalls()).toHaveLength(1))
+
+    rerender({ from: '2026-01-05', to: '2026-01-18' })
+    await waitFor(() => expect(anaCells()[1]).toHaveTextContent('0/40'))
+    expect(cellCalls()).toHaveLength(2)
+    expect(cellCalls()[1]).toBe('/api/capacity?from=2026-01-12&to=2026-01-18&ids=1')
+    expect(peopleCalls()).toHaveLength(1) // the list doesn't depend on the range
+    await waitFor(() => expect(summaryCalls()).toHaveLength(2))
+
+    const before = fetchMock.mock.calls.length
+    rerender(RANGE)
+    await loaded()
+    expect(fetchMock.mock.calls.length).toBe(before)
+  })
+
+  it('prefetches what Previous/Next week would show, only after the visible data has arrived', async () => {
+    const visible = deferred<void>()
+    server.cellsGate = visible.promise
+    const { rerender } = renderGrid({ prefetchAdjacent: true })
+    await waitFor(() => expect(cellCalls()).toHaveLength(1))
+    // Well past the idle fallback (200 ms): nothing else goes out while the visible cells are in flight.
+    await new Promise((r) => setTimeout(r, 400))
+    expect(cellCalls()).toHaveLength(1)
+
+    server.cellsGate = null
+    visible.resolve()
+    await loaded()
+    // One request per neighbour, each just the newly exposed week, separate from the visible one.
+    await waitFor(() => expect(cellCalls()).toHaveLength(3))
+    expect(cellCalls().slice(1).sort()).toEqual([
+      '/api/capacity?from=2025-12-22&to=2025-12-28&ids=1',
+      '/api/capacity?from=2026-01-12&to=2026-01-18&ids=1',
+    ])
+    expect(peopleCalls()).toHaveLength(1) // the list doesn't depend on the range
+
+    // Next week renders from cache: no request for its cells or people...
+    rerender({ prefetchAdjacent: true, from: '2026-01-05', to: '2026-01-18' })
+    expect(anaCells()[1]).toHaveTextContent('0/40')
+    expect(cellCalls()).toHaveLength(3)
+    // ...and once settled, prefetches its own next neighbour (the previous one is cached).
+    await waitFor(() => expect(cellCalls()).toHaveLength(4))
+    expect(cellCalls()[3]).toBe('/api/capacity?from=2026-01-19&to=2026-01-25&ids=1')
+    await new Promise((r) => setTimeout(r, 400))
+    expect(cellCalls()).toHaveLength(4)
+    expect(peopleCalls()).toHaveLength(1)
+  })
+
+  it('with the over-only filter, also prefetches the shifted first page of people', async () => {
+    const { rerender } = renderGrid({ prefetchAdjacent: true, overOnly: true })
+    await loaded()
+    await waitFor(() => expect(peopleCalls()).toHaveLength(3))
+    expect(peopleCalls()).toContain('/api/people?limit=100&offset=0&over=true&from=2025-12-22&to=2026-01-04')
+    expect(peopleCalls()).toContain('/api/people?limit=100&offset=0&over=true&from=2026-01-05&to=2026-01-18')
+    await waitFor(() => expect(cellCalls()).toHaveLength(3))
+
+    const before = { people: peopleCalls().length, cells: cellCalls().length }
+    rerender({ prefetchAdjacent: false, overOnly: true, from: '2026-01-05', to: '2026-01-18' })
+    expect(anaCells()[1]).toHaveTextContent('0/40')
+    expect(peopleCalls()).toHaveLength(before.people)
+    expect(cellCalls()).toHaveLength(before.cells)
+  })
+
+  it('renders only a window of rows for a long list, and loads more ahead of the scroll', async () => {
+    serve(fakeServer({ total: 10_000 }))
+    const { container } = render(
+      <QueryClientProvider client={createQueryClient()}>
+        <CapacityGrid {...RANGE} prefetchAdjacent={false} />
+      </QueryClientProvider>,
+    )
+    await loaded()
+    const personRows = () => container.querySelectorAll('tbody tr:not(.spacer-row):not(.skeleton-row)')
+    expect(personRows().length).toBeGreaterThan(10)
+    expect(personRows().length).toBeLessThan(40)
+    expect(screen.getByText('10000 people')).toBeInTheDocument()
+    expect(peopleCalls()).toHaveLength(1)
+    expect(cellCalls()).toHaveLength(1) // one chunk of 100 people, both weeks
+
+    // Scroll to row ~80 of the 100 loaded: the next page loads before the end.
+    const scroller = container.querySelector('.grid-scroll') as HTMLElement
+    act(() => {
+      scroller.scrollTop = 80 * 40
+      scroller.dispatchEvent(new Event('scroll'))
     })
-    render(<CapacityGrid from="2025-12-29" to="2026-01-11" />)
+    await waitFor(() => expect(peopleCalls()).toHaveLength(2))
+    expect(peopleCalls()[1]).toContain('offset=100')
+    expect(await screen.findByText('Person 00081')).toBeInTheDocument()
+    expect(screen.queryByText('Ana Ferreira')).not.toBeInTheDocument() // scrolled out, not rendered
+    // Rows 72–103 span two chunks, so the second chunk's cells load too.
+    await waitFor(() => expect(cellCalls()).toHaveLength(2))
+  })
+})
+
+describe('CapacityGrid editing', () => {
+  it('shows the new hours before the server answers, then the server’s numbers', async () => {
+    const held = deferred<Response>()
+    renderGrid()
+    await loaded()
+    await waitFor(() => expect(summaryCalls()).toHaveLength(1))
+    server.patch = () => held.promise
 
     await editHours('32')
 
+    // Optimistic: 40h against 32h is over, 30h is not, and the row is pending.
+    await waitFor(() =>
+      expect(within(anaRow()).getByRole('button', { name: /Edit weekly hours/ })).toHaveTextContent('32h'),
+    )
+    expect(anaCells()[0]).toHaveTextContent('40/32 hours, over capacity')
+    expect(anaCells()[0]).toHaveClass('is-pending')
+    expect(anaCells()[1]).toHaveTextContent('30/32 hours')
+    expect(anaCells()[1]).not.toHaveTextContent('over')
+
+    held.resolve(server.store(1, 32, RANGE.from, RANGE.to))
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Ana Ferreira: 40h → 32h/week'))
+    expect(anaCells()[0]).not.toHaveClass('is-pending')
+    expect(anaCells()[0]).toHaveTextContent('40/32 hours, over capacity')
+
+    // One PATCH carrying the visible range; its cells replace the preview,
+    // so no cell refetch. The summary refreshes in the background.
+    expect(patchCalls()).toHaveLength(1)
+    expect(patchCalls()[0][0]).toBe('/api/people/1?from=2025-12-29&to=2026-01-11')
+    await waitFor(() => expect(summaryCalls()).toHaveLength(2))
+    expect(cellCalls()).toHaveLength(1)
+    expect(peopleCalls()).toHaveLength(1)
+  })
+
+  it('refetches cached weeks that are off screen, in the background', async () => {
+    const { rerender } = renderGrid()
+    await loaded()
+    rerender({ from: '2026-01-12', to: '2026-01-25' })
+    await waitFor(() => expect(cellCalls()).toHaveLength(2))
+
+    await editHours('32')
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('40h → 32h/week'))
+    // The two weeks seen earlier were not in the PATCH's range: one batched refetch.
+    await waitFor(() => expect(cellCalls()).toHaveLength(3))
+    expect(cellCalls()[2]).toBe('/api/capacity?from=2025-12-29&to=2026-01-11&ids=1')
+
+    rerender(RANGE)
+    expect(anaCells()[0]).toHaveTextContent('40/32 hours, over capacity')
+  })
+
+  it('rolls back and reopens the editor with the reason when a save fails', async () => {
+    const held = deferred<Response>()
+    renderGrid()
+    await loaded()
+    server.patch = () => held.promise
+
+    await editHours('200')
+    await waitFor(() =>
+      expect(within(anaRow()).getByRole('button', { name: /Edit weekly hours/ })).toHaveTextContent('200h'),
+    )
+    const gets = getCalls().length
+
+    held.resolve(json(400, { error: 'weeklyHours must be between 0 and 168' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Not saved. weeklyHours must be between 0 and 168')
+    // The editor is open again with what the manager typed, ready to fix.
+    expect(screen.getByLabelText('Weekly hours for Ana Ferreira')).toHaveValue(200)
+    // The numbers are back as they were, nothing was refetched, nothing claims success.
+    expect(anaCells()[0]).toHaveTextContent('40/40 hours')
+    expect(anaCells()[0]).not.toHaveTextContent('over')
+    expect(anaCells()[0]).not.toHaveClass('is-pending')
+    expect(getCalls()).toHaveLength(gets)
+    expect(screen.getByRole('status')).toHaveTextContent('')
+
+    // Cancel closes it and shows the stored value.
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(within(anaRow()).getByRole('button', { name: /Edit weekly hours/ })).toHaveTextContent('40h')
+  })
+
+  it('reports an unreachable server as such', async () => {
+    renderGrid()
+    server.patch = () => {
+      throw new TypeError('Failed to fetch')
+    }
+    await editHours('32')
     expect(await screen.findByRole('alert')).toHaveTextContent("Not saved. Couldn't reach the server")
   })
 
   it('does not show server internals when the API is down', async () => {
-    fetchMock.mockImplementation(async (_url: string, init?: RequestInit) =>
-      init?.method === 'PATCH' ? json(502, { error: 'connect ECONNREFUSED' }) : serveView(_url, view(40)),
-    )
-    render(<CapacityGrid from="2025-12-29" to="2026-01-11" />)
-
+    renderGrid()
+    server.patch = () => json(502, { error: 'connect ECONNREFUSED' })
     await editHours('32')
-
     const alert = await screen.findByRole('alert')
     expect(alert).toHaveTextContent('Not saved. The server is unavailable right now.')
     expect(alert).not.toHaveTextContent('ECONNREFUSED')
   })
 
-  it('refetches after a save so dependent numbers are right', async () => {
-    let hours = 40
-    fetchMock.mockImplementation(async (_url: string, init?: RequestInit) => {
-      if (init?.method === 'PATCH') {
-        hours = JSON.parse(String(init.body)).weeklyHours
-        return json(200, { person: { id: 1, name: 'Ana Ferreira', weeklyHours: hours } })
-      }
-      return serveView(_url, view(hours))
-    })
-    render(<CapacityGrid from="2025-12-29" to="2026-01-11" />)
-
+  it('undoes a save with the same edit back to the old value', async () => {
+    renderGrid()
+    await loaded()
     await editHours('32')
+    await waitFor(() => expect(anaCells()[0]).toHaveTextContent('40/32 hours, over capacity'))
 
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Saved Ana Ferreira: 32h per week.'))
-    expect(patchCalls()).toHaveLength(1)
-    expect(patchCalls()[0][0]).toBe('/api/people/1')
-    expect(getCalls()).toHaveLength(4)
-    // 40h against the new 32h capacity is now over; 30h is not.
-    const cells = within(anaRow()).getAllByRole('cell')
-    expect(cells[1]).toHaveTextContent('40/32 hours, over capacity')
-    expect(cells[2]).toHaveTextContent('30/32 hours')
-    expect(cells[2]).not.toHaveTextContent('over')
-    expect(within(anaRow()).getByRole('button', { name: /Edit weekly hours/ })).toHaveTextContent('32h')
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+
+    // Previewed before the server answers, then confirmed.
+    await waitFor(() => expect(anaCells()[0]).toHaveTextContent('40/40 hours'))
+    expect(patchCalls()).toHaveLength(2)
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Ana Ferreira: 32h → 40h/week'))
+    expect(patchCalls()).toHaveLength(2)
+    expect(JSON.parse(String(patchCalls()[1][1].body))).toEqual({ weeklyHours: 40 })
+    expect(server.people[0].weeklyHours).toBe(40)
+    expect(anaCells()[0]).not.toHaveTextContent('over')
   })
 })

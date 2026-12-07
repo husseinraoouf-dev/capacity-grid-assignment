@@ -1,3 +1,15 @@
+> **Live demo: <https://capacity.hussein.raoufs.me>**
+>
+> This branch (`fix/after-review`) includes changes made **after the submission was
+> reviewed**: cursor paging in the client, a fix for the pinned header's corner shadow,
+> the browser's over-capacity preview named and tested against the Go rule, and the
+> Cloudflare deployment in [`deploy/cloudflare/`](deploy/cloudflare/). The live demo runs
+> this branch.
+>
+> The clean submitted version is the
+> [`feat/capacity-view`](https://github.com/husseinraoouf-dev/capacity-grid-assignment/tree/feat/capacity-view)
+> branch, left exactly as it was submitted.
+
 # Capacity view
 
 Managers need to see who is over-committed before the week starts, not after. This is a

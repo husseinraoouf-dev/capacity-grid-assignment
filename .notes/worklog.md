@@ -37,3 +37,13 @@ left unfinished. Append as you go; a line or two per entry is right.
 - Worst case on the seed (500 people × 2 years): first version 1.3 s / 2.7 MB. EXPLAIN showed ~900k day rows — every one of the 15 fragment rows was being expanded separately. Collapsing rows per (person, start, end) before expanding: SQL 1251 ms → 206 ms, endpoint ~0.5 s, output byte-identical (md5 of the 2-year response compared before/after).
 - Default page (50 people × 2 years): ~40 ms, 280 KB. That's the path the grid uses.
 - Not done (deferred): a `(person_id, start_date)` composite index or a pre-aggregated weekly table for thousands of people; `pg_trgm` for search. Schema is fixed input here, so these are notes, not changes.
+
+## 2026-12-07 — grid + editing
+
+- **After a save: pessimistic + refetch the visible page**, not optimistic and not a local patch. Capacity feeds every cell's over flag and the server owns that rule; a local patch would duplicate it in TS. The editor stays in "Saving…" until both the PATCH and the refetch finish, so new hours never sit next to old flags. Refetch is one page (~50 people, ~40 ms). Cost: a short wait instead of instant feedback.
+- **Failed save:** editor stays open with the typed value and the server's message (`role="alert"`); grid numbers untouched (they were never changed). Network failure gets its own message. If the PATCH succeeds but the refetch fails, the status line says so and the banner offers Retry — the grid is marked as last-loaded data rather than silently stale.
+- Client validates only "is a number"; the 0–168 range is enforced by the API and its message is shown — one rule, one place.
+- Over-allocation is shown three ways (red fill, ▲ marker, bold) plus screen-reader text, not by colour alone. Other bands (light/busy/full) are presentation only.
+- Search is debounced and server-side; the page offset is tied to the query it was set for, so a new search starts at page 1 without a wasted request.
+- Names render with `dir="auto"` for the Arabic/Hebrew entries.
+- **Deferred:** a server-side "only over-allocated people" filter — the most useful thing for a manager with thousands of people, but not in scope. Row virtualisation not needed at 50/page.

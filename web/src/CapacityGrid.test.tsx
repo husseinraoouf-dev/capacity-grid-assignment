@@ -219,7 +219,7 @@ describe('CapacityGrid loading', () => {
     serve(fakeServer({ total: 10_000 }))
     const { container } = render(
       <QueryClientProvider client={createQueryClient()}>
-        <CapacityGrid {...RANGE} prefetchAdjacent={false} />
+        <CapacityGrid {...RANGE} prefetchAdjacent={false} rowHeight={40} />
       </QueryClientProvider>,
     )
     await loaded()

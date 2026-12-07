@@ -19,13 +19,21 @@ type Props = {
   pageSize?: number
   /** Start with only people over capacity somewhere in the range (the summary bar toggles it). */
   overOnly?: boolean
-  /** Fixed row height in px; virtualization depends on every row having it. */
+  /** Fixed row height in px (default: the --row-h CSS token); virtualization depends on every row having it. */
   rowHeight?: number
   /** When idle, prefetch what Previous/Next week would show (on by default). */
   prefetchAdjacent?: boolean
 }
 
-const ROW_HEIGHT = 40
+/** Fallback when the --row-h token can't be read (e.g. jsdom). */
+const ROW_HEIGHT = 56
+
+/** Row height from the --row-h CSS token, so CSS and virtualization agree. */
+function cssRowHeight(): number {
+  if (typeof document === 'undefined') return ROW_HEIGHT
+  const px = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--row-h'))
+  return Number.isFinite(px) && px > 0 ? px : ROW_HEIGHT
+}
 /** Placeholder rows before the first page, and after the last loaded row while more exist. */
 const INITIAL_SKELETON_ROWS = 12
 const TAIL_SKELETON_ROWS = 3
@@ -44,9 +52,10 @@ export function CapacityGrid({
   to,
   pageSize = PEOPLE_PAGE_SIZE,
   overOnly: initialOverOnly = false,
-  rowHeight = ROW_HEIGHT,
+  rowHeight: rowHeightProp,
   prefetchAdjacent = true,
 }: Props) {
+  const [rowHeight] = useState(() => rowHeightProp ?? cssRowHeight())
   const [search, setSearch] = useState('')
   const [overOnly, setOverOnly] = useState(initialOverOnly)
   const [opened, setOpened] = useState<OpenedCell | null>(null)

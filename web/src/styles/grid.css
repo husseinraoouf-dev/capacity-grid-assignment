@@ -462,3 +462,20 @@ table.grid tr.skeleton-row > .col-hours::after {
     margin-left: auto;
   }
 }
+
+/* ---- virtualization contract ---------------------------------------------
+   Every body row is exactly --row-h tall: CapacityGrid sizes its spacer rows
+   from the same token, so a taller row would make scrolling drift. Content
+   (cell button + utilisation bar) is laid out to fit inside it. */
+table.grid tbody tr:not(.spacer-row) {
+  height: var(--row-h);
+}
+
+table.grid tbody > tr:not(.spacer-row) > :is(th, td) {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+table.grid tbody td.cell {
+  padding-bottom: 8px; /* room for the 3px bar at bottom: 5px */
+}

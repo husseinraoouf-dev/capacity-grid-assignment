@@ -44,6 +44,9 @@
   /* ---- controls ---- */
   --control-h: 2.25rem;
   --tap: 2.75rem; /* minimum touch target on coarse pointers */
+  /* Body row height. CapacityGrid reads this token for row virtualization,
+     so the two can't disagree; keep cell content within it. */
+  --row-h: 56px;
 
   /* ---- grid geometry (useFitWeeks reads these when not given px) ---- */
   --col-name-w: 14rem;
@@ -100,6 +103,7 @@
 @media (pointer: coarse) {
   :root {
     --control-h: var(--tap);
+    --row-h: 60px; /* 44px tap targets + the utilisation bar */
   }
 }
 

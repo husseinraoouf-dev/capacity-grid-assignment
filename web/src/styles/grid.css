@@ -176,7 +176,9 @@ table.grid thead th {
   font-weight: var(--weight-semibold);
   letter-spacing: 0.02em;
   text-transform: uppercase;
-  vertical-align: bottom;
+  /* Same height with or without a year line; labels centred in it. */
+  height: var(--head-h);
+  vertical-align: middle;
 }
 
 .col-week {

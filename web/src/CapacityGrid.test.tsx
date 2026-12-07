@@ -403,17 +403,33 @@ describe('CapacityGrid manager tools', () => {
 })
 
 describe('CapacityGrid header', () => {
-  it('reserves the year line on every week so month labels line up', async () => {
+  // "Current year" comes from today; pin it so the test doesn't depend on when it runs.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-06-10T12:00:00'))
+  })
+  afterEach(() => vi.useRealTimers())
+
+  async function yearLines(from: string, to: string) {
     const { container } = render(
       <QueryClientProvider client={createQueryClient()}>
-        <CapacityGrid from="2025-12-22" to="2026-01-18" prefetchAdjacent={false} />
+        <CapacityGrid from={from} to={to} prefetchAdjacent={false} />
       </QueryClientProvider>,
     )
     await screen.findByText('Ana Ferreira')
-    const weeks = [...container.querySelectorAll('.grid-head th.col-week')]
-    expect(weeks).toHaveLength(4)
-    // Every week has a year line; only the first and the one where the year changes show it.
-    expect(weeks.map((th) => th.querySelector('.year')?.textContent)).toEqual(['2025', ' ', '2026', ' '])
-    expect(weeks[1].querySelector('.year')).toHaveAttribute('aria-hidden', 'true')
+    return [...container.querySelectorAll('.grid-head th.col-week')].map((th) => th.querySelector('.year')?.textContent ?? null)
+  }
+
+  it('shows the year on every week outside the current year, keeping the line on the rest', async () => {
+    // Two weeks in 2025, two in 2026 (the current year).
+    expect(await yearLines('2025-12-22', '2026-01-18')).toEqual(['2025', '2025', '\u00a0', '\u00a0'])
+  })
+
+  it('drops the year line entirely when every week is in the current year', async () => {
+    expect(await yearLines('2026-03-02', '2026-03-29')).toEqual([null, null, null, null])
+  })
+
+  it('shows the year on every column when the whole range is another year, not just the first', async () => {
+    expect(await yearLines('2027-02-01', '2027-02-28')).toEqual(['2027', '2027', '2027', '2027'])
   })
 })

@@ -47,6 +47,8 @@
   /* Body row height. CapacityGrid reads this token for row virtualization,
      so the two can't disagree; keep cell content within it. */
   --row-h: 56px;
+  /* Header row height: fits a month plus a year line, used with or without one. */
+  --head-h: 3.5rem;
 
   /* ---- grid geometry (useFitWeeks reads these when not given px) ---- */
   --col-name-w: 14rem;

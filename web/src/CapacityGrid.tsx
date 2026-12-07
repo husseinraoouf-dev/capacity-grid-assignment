@@ -232,7 +232,12 @@ export function CapacityGrid({
     )
   }
 
-  const anyYear = weeks.some((_, i) => showsYear(weeks, i))
+  // Weeks in the current year don't repeat it; any other year is shown on
+  // every column it applies to. If any column shows a year, all keep the
+  // year line so month labels stay aligned; if none does, there's no year
+  // line and the month sits vertically centred. Row height is fixed either way.
+  const currentYear = thisWeek.slice(0, 4)
+  const anyYear = weeks.some((w) => showsYear(w, currentYear))
   const headerCells = (
     <tr>
       <th scope="col" className="col-name">
@@ -241,10 +246,10 @@ export function CapacityGrid({
       <th scope="col" className="col-hours">
         Hours / week
       </th>
-      {weeks.map((w, i) => (
+      {weeks.map((w) => (
         <th key={w} scope="col" className={`col-week${w === thisWeek ? ' is-current' : ''}`} title={`Week of ${formatDate(w)}`}>
           {formatMonthDay(w)}
-          {showsYear(weeks, i) ? (
+          {showsYear(w, currentYear) ? (
             <span className="year">{w.slice(0, 4)}</span>
           ) : (
             // Keep the year line's space so every month label sits on the same line.
@@ -334,9 +339,9 @@ export function CapacityGrid({
   )
 }
 
-/** A week header shows its year on the first column and wherever the year changes. */
-function showsYear(weeks: readonly ISODate[], i: number): boolean {
-  return i === 0 || weeks[i].slice(0, 4) !== weeks[i - 1].slice(0, 4)
+/** A week header shows its year when it isn't the current year. */
+function showsYear(week: ISODate, currentYear: string): boolean {
+  return week.slice(0, 4) !== currentYear
 }
 
 /** Shared column widths for the header and body tables (table-layout: fixed). */

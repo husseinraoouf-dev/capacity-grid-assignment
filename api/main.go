@@ -10,8 +10,6 @@ import (
 	"capacity/api/internal/capacity"
 	"capacity/api/internal/httpapi"
 	"capacity/api/internal/store"
-
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func main() {
@@ -22,7 +20,7 @@ func main() {
 		dsn = "postgres://capacity:capacity@localhost:5432/capacity?sslmode=disable"
 	}
 
-	db, err := pgxpool.New(ctx, dsn)
+	db, err := store.Connect(ctx, dsn)
 	if err != nil {
 		log.Fatalf("connect: %v", err)
 	}

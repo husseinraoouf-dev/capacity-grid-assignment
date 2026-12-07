@@ -14,8 +14,6 @@ import (
 
 	"capacity/api/internal/capacity"
 	"capacity/api/internal/store"
-
-	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // newTestServer returns the API bound to a transaction on the seeded
@@ -30,7 +28,7 @@ func newTestServer(t *testing.T) http.Handler {
 		t.Skip("DATABASE_URL not set; skipping database test")
 	}
 	ctx := context.Background()
-	pool, err := pgxpool.New(ctx, dsn)
+	pool, err := store.Connect(ctx, dsn)
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}

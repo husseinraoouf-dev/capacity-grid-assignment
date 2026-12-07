@@ -82,3 +82,38 @@ left unfinished. Append as you go; a line or two per entry is right.
 - An empty search page no longer makes any cells/summary call (first draft fetched the summary just to learn the widened range — pointless when there are no rows).
 - Remaining round-2 work split across parallel workers by **file ownership** so branches merge without conflicts: API (ETag/304 revalidation, prepared statements + warm pool, keyset cursor), web data layer (TanStack Query, per-week cell cache with request batching, virtualization + infinite scroll, optimistic edits + undo), web UI (tokens/theme, responsive layout, logo/favicon, summary bar, breakdown popover, quick picks, shortcuts, fit-to-screen). Integration (wiring UI components into the grid) is done by the lead after merging.
 - Scale is measured, not assumed: a scratch `capacity_scale` DB (300k people, 50k with full 2-year histories, 15 fragments per assignment, same schema/indexes) behind a second API instance. Dropped afterwards.
+
+## 2026-12-07 — round 2 merged: caching, scale, UI refresh
+
+**API (merged from the API worker)**
+- ETag on every GET 200 (hash of the plain JSON) + `Cache-Control: private, no-cache`; matching `If-None-Match` → 304, no body. Verified through the Vite proxy. The ETag saves transfer and parsing, not the query — there's no `updated_at` to version on (schema is fixed).
+- Behind gzip the ETag is weak (`W/`), like nginx: gzip and plain bodies differ byte-wise; If-None-Match compares weakly, so either one revalidates.
+- Every store query is prepared on connect (named by its SQL text, so the existing `Query` calls hit them unchanged) + 4 warm connections. First request after start: people 24→7 ms, cells 50→13 ms, summary 132→48 ms. A test fails if a new query isn't in the prepare list.
+- `plan_cache_mode` measured custom vs generic: no consistent win (generic better for 1 id, worse for 500) — left on `auto`.
+- Keyset paging: `/api/people?after=<cursor>` → `nextCursor`. Offset still works; both together is a 400. The over-filter path asks the store who comes after the cursor (Postgres sorts names by en_US collation, which Go can't reproduce).
+
+**Web data layer (merged from the data worker)**
+- TanStack Query. People in pages of 100 (infinite scroll, next page requested while ~2 screens remain). Cells cached per (page of people, week) through a DataLoader-style batcher: weeks asked for in the same tick become one `/api/capacity` call per contiguous run; a seen week costs nothing.
+- ±1-week prefetch (my refinement): only after the visible people and cells have settled, on `requestIdleCallback` (200 ms timeout fallback), as its own request, for the pages on screen only. Next/prev then renders with zero requests.
+- Edits: optimistic preview (`allocated > newHours`) marked pending; PATCH asks for the visible range ±1 week so prefetched neighbours come back with the save; server cells replace the preview; rollback is per person (not a whole-cache snapshot) so data that arrived mid-save survives; Undo toast. Measured live: 1 PATCH + 1 background summary, no cell refetch.
+- People list doesn't refetch on window focus (hundreds of loaded pages would refetch one by one). With the over filter on, an edit refetches the loaded pages — deferred: `maxPages`/cursor-based refetch.
+
+**UI (merged from the UI worker)**: tokens + light/dark, logo and favicon, responsive 360px→wide, SummaryBar, Popover (anchored / bottom sheet), CellBreakdown, QuickPicks, shortcuts (←/→/t//), Fit to screen.
+
+**Integration (me) — found by tests and by looking**
+- Wired SummaryBar (its switch drives the over filter), cell → project breakdown popover (fetched on first open, cached), quick picks, `--load` utilisation bars.
+- The hours editor moved into a Popover: rows must keep a fixed height for virtualization, and an inline editor + quick picks + error can't fit.
+- Tests caught: dialog and input shared a label; an editor reopened after a failed save rendered before its anchor button existed, so "Not saved" never showed — anchor now held in state.
+- Browser caught: rows rendered 58px while the virtualizer assumed 40px (spacers drift). Now one `--row-h` token used by both CSS and JS; verified rows == token and spacers + rows == list height at top and 300 rows down.
+- Browser caught (my bug): a stray declaration I inserted in tokens.css invalidated the whole phone breakpoint; at 375px the name+hours columns took the entire width. Fixed; one week column fits.
+- `.claude/` (worker worktrees) is excluded locally via `.git/info/exclude`, not committed.
+
+## How to extend (for whoever picks this up)
+
+- **A planning rule** (holidays, effective-dated hours, a different "over" threshold): change `capacity.NewCell` / the `Service` in `api/internal/capacity`. Grid cells, the over filter and the summary all go through it; domain tests run against the in-memory `fakeStore`, no DB.
+- **A new data source or query**: implement it in `api/internal/store` behind the `capacity.Store` interface and add the SQL to the prepare list (a test enforces it).
+- **A new endpoint**: handler in `api/internal/httpapi` + a `Service` method. gzip, ETag/304 and JSON errors come from the middleware and `writeServiceError`.
+- **New client data**: a fetcher in `web/src/api.ts` + a hook in `web/src/data/queries.ts`; components never call `fetch` directly, so caching/prefetch/invalidation stay in one place.
+- **A new mutation**: copy `useUpdateWeeklyHours` — optimistic patch, per-entity rollback, write server data back, invalidate what depends on it.
+- **A new grid column or cell visual**: `PersonRow` in `CapacityGrid.tsx`; styling via tokens in `web/src/styles/tokens.css`. Rows must stay within `--row-h`.
+- **UI primitives**: `web/src/ui/` (Popover, Toast, Logo, shortcuts, fit) are feature-agnostic; feature components live in `web/src/components/`.

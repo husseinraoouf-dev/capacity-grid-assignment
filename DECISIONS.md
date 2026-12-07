@@ -5,9 +5,9 @@
 - **What a working day is.** Assignments often run through Saturday and Sunday. I count Monday–Friday only; counting calendar days would put Ana at 56h in a 40h week. The data has no holidays or time off, so I assume none.
 - **What `hours_per_day` means.** Every assignment is stored as 15 rows whose values (0.125–1.0) add up to the real 2/4/5/6/8 hours; I confirmed this against the pre-snapshot seed in git history. So I sum the rows, never de-duplicate them or read them as a fraction of a day.
 - **What a week is.** I use ISO Monday–Sunday weeks, keyed by the Monday's date rather than the week number (29 Dec 2025 is week 1 of 2026), and widen every range to whole weeks so no column shows a partial sum.
-- **What "over" means.** I chose strictly more than capacity: 40 of 40 is full, not over; 0 capacity with any hours (Eli) is over. I kept the rule in one Go function, `NewCell`, used by the grid, the over-capacity filter and the summary, and never repeated it in SQL.
+- **What "over" means.** I chose strictly more than capacity: 40 of 40 is full, not over; 0 capacity with any hours (Eli) is over. I kept the rule in one Go function, `NewCell`, used by the grid, the over-capacity filter and the summary, and never repeated it in SQL. The browser repeats it once, only to preview a save instantly (`previewCell`); the server's answer replaces the preview, and both sides run the same test cases so they can't drift apart.
 - **Scale.** I designed for "thousands of people × two years":
-  - people are paged and searched on the server; one request covers at most 106 weeks;
+  - people are searched on the server and paged by keyset cursor (`after` / `nextCursor`), so deep pages cost the same as the first; one request covers at most 106 weeks;
   - *who* (`GET /api/people`) is split from *their numbers* (`GET /api/capacity?ids=`), so the client caches numbers per week and fetches only the weeks it is missing;
   - the client renders only the rows on screen, loads more as you scroll, and prefetches the previous and next week in the background, so week navigation is instant.
 - **What happens after an edit.** I went optimistic: the edit shows immediately (marked as saving). The PATCH returns that person's updated cells, so nothing is refetched. A failed save rolls back and reopens the editor with the reason; a successful one offers Undo. Anything else that may be stale (summary, off-screen weeks) refreshes in the background.
@@ -35,7 +35,6 @@
 - **Capacity over time:** effective-dated weekly hours, holidays and time off. `NewCell` is already the single place they would plug in.
 - **A precomputed person-week rollup.** On a 300k-person scratch database, grid pages stay at 6–30 ms, but a two-year summary takes ~33 s (~2 s for three weeks). A rollup kept current on writes would make it milliseconds.
 - **Indexes** on `people(name, id)` (deep pages 0.6 s → ~1 ms at 300k people) and `assignments(person_id, start_date, end_date)`. The schema was fixed input here.
-- **Cursor paging in the client.** The API supports it (`after` / `nextCursor`); the client still pages by offset, which gets slower deep into a large roster. Switching is one fetcher.
 - **Safe concurrent edits:** a version or `If-Match` check so two managers can't silently overwrite each other.
 - **Teams:** a team or manager concept instead of name search, with "only over capacity" as the default view.
 - **History:** Back/Forward through week navigation (`pushState` + `popstate`). Filters use `replaceState` today so Back doesn't replay every tweak.

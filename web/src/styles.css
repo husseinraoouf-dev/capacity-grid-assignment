@@ -5,9 +5,11 @@
  *   layout.css    app shell, header, range controls, toolbar, pager, breakpoints
  *   grid.css      the capacity grid and its CSS contract (see top of file)
  *   feedback.css  status, summary, placeholder, banner, errors, toast
+ *   components.css summary bar, popover/sheet, cell breakdown, switch, chips
  */
 @import './styles/tokens.css';
 @import './styles/base.css';
 @import './styles/layout.css';
 @import './styles/grid.css';
 @import './styles/feedback.css';
+@import './styles/components.css';

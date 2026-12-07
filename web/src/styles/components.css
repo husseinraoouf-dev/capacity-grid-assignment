@@ -1,0 +1,333 @@
+/* Summary bar, popover / bottom sheet, cell breakdown, switch, chips. */
+
+/* ---- summary bar ------------------------------------------------------ */
+
+.summary-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  margin: var(--space-2) 0 var(--space-3);
+  transition: opacity var(--slow) var(--ease);
+}
+
+.summary-bar.is-loading {
+  opacity: 0.65;
+}
+
+.summary-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3em;
+  min-height: 2rem;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.chip strong {
+  color: var(--text);
+  font-weight: var(--weight-semibold);
+}
+
+.chip-over {
+  border-color: color-mix(in srgb, var(--over-strong) 35%, transparent);
+  background: var(--over-bg);
+  color: var(--over-fg);
+}
+
+.chip-over strong {
+  color: var(--over-fg);
+  font-weight: var(--weight-bold);
+}
+
+.chip-ok strong {
+  color: var(--success-fg);
+}
+
+.chip-skeleton {
+  width: 7rem;
+  background: linear-gradient(90deg, var(--surface-sunken) 25%, var(--line) 50%, var(--surface-sunken) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+
+/* ---- switch ----------------------------------------------------------- */
+
+.switch {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-h);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
+  cursor: pointer;
+  user-select: none;
+}
+
+.switch input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+
+.switch-track {
+  position: relative;
+  flex: none;
+  width: 2.25rem;
+  height: 1.3rem;
+  border-radius: var(--radius-pill);
+  background: var(--line-strong);
+  transition: background var(--fast) var(--ease);
+}
+
+.switch-track::after {
+  content: '';
+  position: absolute;
+  top: 0.15rem;
+  left: 0.15rem;
+  width: 1rem;
+  height: 1rem;
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  transition: transform var(--fast) var(--ease);
+}
+
+.switch input:checked + .switch-track {
+  background: var(--over-strong);
+}
+
+.switch input:checked + .switch-track::after {
+  transform: translateX(0.95rem);
+}
+
+.switch input:focus-visible + .switch-track {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* ---- popover / bottom sheet ------------------------------------------ */
+
+.popover {
+  position: fixed;
+  z-index: 40;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-lg);
+  outline: none;
+}
+
+.popover.is-anchored {
+  top: var(--popover-top, 0);
+  left: var(--popover-left, 0);
+  width: min(22rem, calc(100vw - 1rem));
+  max-height: min(28rem, calc(100dvh - 1rem));
+  overflow: auto;
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  animation: pop-in var(--fast) var(--ease);
+}
+
+.popover.is-measuring {
+  visibility: hidden;
+}
+
+.popover.is-above {
+  transform-origin: bottom left;
+}
+
+.popover.is-sheet {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  max-height: 80dvh;
+  overflow: auto;
+  padding: var(--space-2) var(--space-4) max(var(--space-5), env(safe-area-inset-bottom));
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  border-bottom: 0;
+  animation: sheet-in var(--slow) var(--ease);
+}
+
+.popover-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 39;
+  background: rgb(0 0 0 / 35%);
+  animation: fade-in var(--slow) var(--ease);
+}
+
+.popover-grip {
+  width: 2.5rem;
+  height: 4px;
+  margin: 0 auto var(--space-3);
+  border-radius: var(--radius-pill);
+  background: var(--line-strong);
+}
+
+.popover-close {
+  position: absolute;
+  top: var(--space-2);
+  right: var(--space-2);
+  width: 2rem;
+  min-height: 2rem;
+  padding: 0;
+  color: var(--muted);
+  font-size: 1.25rem;
+  line-height: 1;
+}
+
+.popover.is-sheet .popover-close {
+  top: var(--space-3);
+  width: var(--tap);
+  min-height: var(--tap);
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(-4px);
+  }
+}
+
+@keyframes sheet-in {
+  from {
+    transform: translateY(100%);
+  }
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* ---- cell breakdown --------------------------------------------------- */
+
+.breakdown {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.breakdown-head {
+  padding-right: 2.25rem; /* room for the close button */
+}
+
+.breakdown-title {
+  overflow: hidden;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-semibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.breakdown-week {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.breakdown-total {
+  font-size: var(--text-sm);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.breakdown-total strong {
+  color: var(--text);
+}
+
+.breakdown-total.is-over,
+.breakdown-total.is-over strong {
+  color: var(--over-fg);
+  font-weight: var(--weight-bold);
+}
+
+.breakdown-list {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.breakdown-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px var(--space-3);
+  align-items: baseline;
+  font-size: var(--text-sm);
+}
+
+.breakdown-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.breakdown-hours {
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+.breakdown-bar {
+  position: relative;
+  grid-column: 1 / -1;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--bar-track);
+}
+
+.breakdown-bar > span {
+  display: block;
+  height: 100%;
+  min-width: 2px;
+  border-radius: inherit;
+  background: var(--bar-fill);
+  transition: width var(--slow) var(--ease);
+}
+
+/* Capacity marker, when the list knows capacity. */
+.breakdown-list[style*='--cap-at'] .breakdown-bar::after {
+  content: '';
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  left: var(--cap-at);
+  width: 2px;
+  border-radius: 1px;
+  background: var(--text);
+  opacity: 0.45;
+}
+
+.breakdown-empty {
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.breakdown-skel {
+  grid-column: 1 / -1;
+  display: block;
+  height: 1.6rem;
+  border-radius: var(--radius-sm);
+  background: linear-gradient(90deg, var(--surface-sunken) 25%, var(--line) 50%, var(--surface-sunken) 75%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}

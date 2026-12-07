@@ -1,4 +1,5 @@
 import {
+  infiniteQueryOptions,
   keepPreviousData,
   queryOptions,
   useInfiniteQuery,
@@ -51,20 +52,35 @@ export type PeopleOptions = {
   pageSize?: number
 }
 
-/** People matching a search, a page at a time. `fetchNextPage` loads more. */
-export function usePeople({ q, overOnly = false, from, to, pageSize = PEOPLE_PAGE_SIZE }: PeopleOptions) {
+/** The people list as query options, shared by the grid and the neighbour prefetch. */
+export function peopleQuery({ q, overOnly = false, from, to, pageSize = PEOPLE_PAGE_SIZE }: PeopleOptions) {
   const filter = { q, overOnly, from, to }
-  return useInfiniteQuery({
+  return infiniteQueryOptions({
     queryKey: keys.peopleList(overOnly ? { q, overOnly, from, to, pageSize } : { q, overOnly, pageSize }),
     queryFn: ({ pageParam, signal }) => fetchPeoplePage(filter, pageParam, pageSize, signal),
     initialPageParam: FIRST_PAGE,
-    getNextPageParam: (last) => last.next ?? undefined,
-    placeholderData: keepPreviousData,
+    getNextPageParam: (last: PeoplePage) => last.next ?? undefined,
     staleTime: LONG_STALE,
+  })
+}
+
+/** People matching a search, a page at a time. `fetchNextPage` loads more. */
+export function usePeople(opts: PeopleOptions) {
+  return useInfiniteQuery({
+    ...peopleQuery(opts),
+    placeholderData: keepPreviousData,
     // A focus refetch of an infinite query refetches every loaded page in
     // sequence — hundreds after a long scroll. Edits patch this cache instead.
     refetchOnWindowFocus: false,
   })
+}
+
+/** Stable id list per page object, so query inputs don't change on every render. */
+const idsOfPage = new WeakMap<PeoplePage, number[]>()
+export function pageIds(page: PeoplePage): number[] {
+  let ids = idsOfPage.get(page)
+  if (!ids) idsOfPage.set(page, (ids = page.people.map((p) => p.id)))
+  return ids
 }
 
 // ---- cells ----------------------------------------------------------------
@@ -85,6 +101,8 @@ export type CellsView = {
   get: (ids: readonly number[], week: ISODate) => ChunkCells | undefined
   isError: boolean
   error: Error | null
+  /** Every requested chunk-week has loaded or failed, and none is fetching. */
+  settled: boolean
   /** Refetches only the chunk-weeks that failed. */
   retry: () => void
 }
@@ -109,6 +127,7 @@ export function useChunkCells(chunks: readonly (readonly number[])[], weeks: rea
       return {
         get: (ids, week) => byKey.get(`${chunkKey(ids)}|${week}`),
         isError: failed.length > 0,
+        settled: results.every((r) => r.status !== 'pending' && !r.isFetching),
         error: failed[0]?.error ?? null,
         retry: () => failed.forEach((r) => void r.refetch()),
       }
@@ -119,22 +138,52 @@ export function useChunkCells(chunks: readonly (readonly number[])[], weeks: rea
 }
 
 /**
- * When the browser is idle, loads the week before and after the range for
- * the chunks on screen, so the next "Previous/Next week" is instant.
+ * Makes "Previous week" and "Next week" instant: prefetches exactly what the
+ * screen would show after either press, without scrolling.
+ *
+ * - Only the one newly exposed week each way, for the chunks on screen; the
+ *   other weeks are the visible ones, already cached. An over-only list
+ *   depends on the range, so there the shifted first page of people (and its
+ *   cells) is prefetched instead.
+ * - Waits until the visible queries have settled (`ready`), then runs in an
+ *   idle callback — a later tick than the visible load, so the loader sends
+ *   it as its own low-priority request(s) instead of widening the visible one.
+ * - prefetchQuery respects staleTime, so fresh neighbours cost nothing. A
+ *   range or search change before the callback runs cancels it.
  */
-export function usePrefetchAdjacentWeeks(
-  chunks: readonly (readonly number[])[],
-  weeks: readonly ISODate[],
+export function usePrefetchNeighbours({
+  people,
+  chunks,
+  weeks,
+  ready,
   enabled = true,
-) {
+}: {
+  people: PeopleOptions
+  chunks: readonly (readonly number[])[]
+  weeks: readonly ISODate[]
+  ready: boolean
+  enabled?: boolean
+}) {
   const qc = useQueryClient()
+  const { q, overOnly = false, from, to, pageSize } = people
   useEffect(() => {
-    if (!enabled || chunks.length === 0 || weeks.length === 0) return
-    const around = [addDays(weeks[0], -7), addDays(weeks[weeks.length - 1], 7)]
+    if (!enabled || !ready || weeks.length === 0) return
     return whenIdle(() => {
-      for (const ids of chunks) for (const w of around) void qc.prefetchQuery(cellQuery(ids, w))
+      for (const shift of [-1, 1]) {
+        if (!overOnly) {
+          const exposed = addDays(shift < 0 ? weeks[0] : weeks[weeks.length - 1], 7 * shift)
+          for (const ids of chunks) void qc.prefetchQuery(cellQuery(ids, exposed))
+          continue
+        }
+        const list = peopleQuery({ q, overOnly, pageSize, from: addDays(from, 7 * shift), to: addDays(to, 7 * shift) })
+        const shifted = weeks.map((w) => addDays(w, 7 * shift))
+        void qc.prefetchInfiniteQuery(list).then(() => {
+          const first = qc.getQueryData(list.queryKey)?.pages[0]
+          if (first?.people.length) for (const w of shifted) void qc.prefetchQuery(cellQuery(pageIds(first), w))
+        })
+      }
     })
-  }, [qc, chunks, weeks, enabled])
+  }, [qc, enabled, ready, chunks, weeks, q, overOnly, from, to, pageSize])
 }
 
 function whenIdle(fn: () => void): () => void {

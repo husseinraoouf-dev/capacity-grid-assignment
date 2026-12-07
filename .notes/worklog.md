@@ -52,3 +52,8 @@ left unfinished. Append as you go; a line or two per entry is right.
 
 - Range lives in `App` and in the URL (`?from=&to=`, `replaceState`) so a view survives reload and can be shared. Kept the original default (2025-12-29..2026-01-16) because that's where the seed's hand-written people are booked; "This week" jumps to today keeping the current number of weeks.
 - Prev/next shift both ends by 7 days (length preserved). Picking a start after the end drags the end along (and vice versa) rather than allowing an invalid range. The >106-week cap is left to the API's 400, shown in the grid's error banner.
+
+## 2026-12-07 — web tests
+
+- Vitest (`docker compose exec web npm test`): date maths incl. a zone west of UTC and a DST boundary, range-edge dragging, cell bands, and the grid's two save paths — failed save (message shown, typed value kept, no refetch, nothing claims success) and successful save (one PATCH, one refetch, 40h now shows as over against 32h). `fetch` is stubbed; no MSW, to stay within installed deps.
+- Tried `process.env.TZ` in tests first — works at runtime but `tsc` fails without `@types/node`; `vi.stubEnv` does the same with no new dependency. The Auckland "today" test only passes if the TZ switch is real, so it isn't vacuous.

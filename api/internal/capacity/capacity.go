@@ -69,6 +69,10 @@ type Store interface {
 	MatchingPeople(ctx context.Context, search string) ([]Person, error)
 	PeopleByID(ctx context.Context, ids []int) ([]Person, error)
 	WeeklyAllocation(ctx context.Context, personIDs []int, r WeekRange) (Allocation, error)
+	// WeeklyAllocationMatching is WeeklyAllocation for everyone whose name
+	// matches search. Use it instead of passing every matching id: a huge id
+	// list is what made Postgres pick a pathological plan at scale.
+	WeeklyAllocationMatching(ctx context.Context, search string, r WeekRange) (Allocation, error)
 	UpdateWeeklyHours(ctx context.Context, id int, hours float64) (Person, error)
 	// ProjectHours returns ErrNotFound if the person does not exist.
 	ProjectHours(ctx context.Context, personID int, week WeekRange) ([]ProjectHours, error)
@@ -139,7 +143,7 @@ func (s *Service) People(ctx context.Context, q PeopleQuery) (Page, error) {
 	if err != nil {
 		return Page{}, err
 	}
-	alloc, err := s.store.WeeklyAllocation(ctx, ids(matching), *q.OverIn)
+	alloc, err := s.store.WeeklyAllocationMatching(ctx, q.Search, *q.OverIn)
 	if err != nil {
 		return Page{}, err
 	}
@@ -229,7 +233,7 @@ func (s *Service) Summary(ctx context.Context, search string, r WeekRange) (Summ
 	if err != nil {
 		return Summary{}, err
 	}
-	alloc, err := s.store.WeeklyAllocation(ctx, ids(people), r)
+	alloc, err := s.store.WeeklyAllocationMatching(ctx, search, r)
 	if err != nil {
 		return Summary{}, err
 	}

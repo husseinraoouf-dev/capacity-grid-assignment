@@ -146,7 +146,48 @@ WHERE extract(isodow FROM day.d) < 6
 GROUP BY s.person_id, week_start`
 
 func (s *Store) WeeklyAllocation(ctx context.Context, personIDs []int, r capacity.WeekRange) (capacity.Allocation, error) {
-	rows, err := s.db.Query(ctx, weeklyAllocationSQL, personIDs, r.From, r.To)
+	return s.allocation(ctx, weeklyAllocationSQL, personIDs, r.From, r.To)
+}
+
+// weeklyAllocationMatchingSQL is weeklyAllocationSQL for everyone whose name
+// matches a search, filtered in SQL rather than through an id array.
+//
+// Found at 300k people: passing every matching id as `= ANY($1::int[])`
+// made Postgres, after five runs on a connection, switch to a generic plan
+// that assumes a small array and probes the 300k ids row by row — about one
+// call in five hung for minutes. With the filter in the query there is no
+// array for any plan to misjudge. Same span collapsing and weekday rule.
+const weeklyAllocationMatchingSQL = `
+WITH spans AS (
+    SELECT a.person_id,
+           greatest(a.start_date, $2::date) AS first_day,
+           least(a.end_date, $3::date)      AS last_day,
+           sum(a.hours_per_day)             AS hours_per_day
+    FROM assignments a
+    JOIN people p ON p.id = a.person_id
+    WHERE strpos(lower(p.name), lower($1)) > 0
+      AND a.start_date <= $3::date
+      AND a.end_date   >= $2::date
+    GROUP BY a.person_id, a.start_date, a.end_date
+)
+SELECT s.person_id,
+       day.d - (extract(isodow FROM day.d)::int - 1) AS week_start,
+       sum(s.hours_per_day)::float8 AS allocated
+FROM spans s
+CROSS JOIN LATERAL (
+    SELECT s.first_day + n AS d
+    FROM generate_series(0, s.last_day - s.first_day) AS n
+) AS day
+WHERE extract(isodow FROM day.d) < 6
+GROUP BY s.person_id, week_start`
+
+func (s *Store) WeeklyAllocationMatching(ctx context.Context, search string, r capacity.WeekRange) (capacity.Allocation, error) {
+	return s.allocation(ctx, weeklyAllocationMatchingSQL, search, r.From, r.To)
+}
+
+// allocation runs a query returning (person_id, week_start, allocated) rows.
+func (s *Store) allocation(ctx context.Context, sql string, args ...any) (capacity.Allocation, error) {
+	rows, err := s.db.Query(ctx, sql, args...)
 	if err != nil {
 		return nil, fmt.Errorf("weekly allocation: %w", err)
 	}

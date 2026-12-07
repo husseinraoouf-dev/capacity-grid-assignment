@@ -75,6 +75,15 @@ func (f *fakeStore) WeeklyAllocation(_ context.Context, ids []int, r WeekRange) 
 	return out, nil
 }
 
+func (f *fakeStore) WeeklyAllocationMatching(ctx context.Context, search string, r WeekRange) (Allocation, error) {
+	matching, _ := f.MatchingPeople(ctx, search)
+	ids := make([]int, len(matching))
+	for i, p := range matching {
+		ids[i] = p.ID
+	}
+	return f.WeeklyAllocation(ctx, ids, r)
+}
+
 func (f *fakeStore) UpdateWeeklyHours(_ context.Context, id int, hours float64) (Person, error) {
 	for i, p := range f.people {
 		if p.ID == id {

@@ -143,3 +143,20 @@ left unfinished. Append as you go; a line or two per entry is right.
 - `replaceState`, not `pushState`: Back shouldn't step through every filter tweak. Search is written from the debounced value, so typing doesn't rewrite the URL per keystroke. Verified in the browser: `?q=fatima&over=1` opens pre-filtered to Fatima Al-Rashid (the only over-capacity Fatima — same as the API test oracle).
 - Deferred: listening to `popstate` / pushing history entries for range navigation, if "Back to the previous week" turns out to be wanted.
 - Header/body misalignment while scrolling sideways (reported from a screen recording; still frames were pixel-aligned): trackpads/touch scroll the body on the compositor thread, and a header synced from a JS `scroll` handler trails it by a frame, so mid-scroll the header's columns cut off at the pinned column at a different x than the body's. Fixed with a CSS scroll-driven animation (`scroll-timeline: --grid-x x` on the body, `timeline-scope` on the frame): the header table's `translateX` is driven by the body's scroll on the compositor, and the pinned "Person" header gets the opposite shift. JS only publishes `--grid-scroll-max` (ResizeObserver). Verified: header `scrollLeft` stays 0, transform == body scroll, columns aligned at 0/333/1000/max on desktop and at phone width. Browsers without scroll timelines keep the JS sync. I couldn't decode the .mov locally (no ffmpeg), so the cause is inferred from it being motion-only.
+
+## 2026-12-07 — scale run (300k people, 50k with 2-year histories, 12.6M assignment rows)
+
+Scratch DB with the same schema/indexes, second API instance, medians of 5 (gzip). Scratch DB dropped afterwards.
+
+| Endpoint | Median | Notes |
+|---|---|---|
+| people page, offset 0 / 150k / 299,950 | 0.23 / 0.51 / 0.60 s | seq scan + full 300k sort spilling to disk (no `people(name,id)` index) |
+| people, `q=ab` | 0.21 s | |
+| cells, 50 people × 1 wk / 3 wk / 2 yr | 6 / 7 / 28 ms | index on person_id; the grid's hot path is fine |
+| project breakdown | 3 ms | |
+| summary / over filter, 3 weeks | ~2.2 s | **and ~1 call in 5 hung for minutes** (see below) |
+| summary, 2 years | ~33 s | reads all 12.6M rows → 6M day rows → 1.4M rows to Go |
+
+- **Bug found by the scale run:** summary and over-filter passed every matching id (300k) as `= ANY($1::int[])`. After five executions on a connection Postgres switched to a generic plan that assumes a small array and probes the ids row by row → hangs. **Fixed** (`weeklyAllocationMatchingSQL`): the search is applied in SQL via a join on `people`, so there's no array to misjudge. On the seed, forcing the generic plan: 11 ms (3 weeks) / 0.4 s (2 years). Grid pages (≤500 ids) and single saves keep the id-array query — measured fine.
+- **Still slow at that scale, needs schema changes (fixed input here, so deferred):** a precomputed person-week rollup kept current on writes (summary/over for any range in ms — the only real fix for 2-year summaries); an index on `people(name, id)` so keyset pages stop sorting 300k rows (0.6 s → ~1 ms); optionally `pg_trgm` for search. Without schema changes: aggregate the summary in SQL rather than in Go, raise `work_mem` to stop sort spills.
+- Not measured at scale: keyset (`after=`) paging — the scale API image predated it.

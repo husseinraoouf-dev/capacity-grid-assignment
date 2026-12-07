@@ -22,6 +22,7 @@ var statements = []string{
 	matchingPeopleSQL,
 	peopleByIDSQL,
 	weeklyAllocationSQL,
+	weeklyAllocationMatchingSQL,
 	updateWeeklyHoursSQL,
 	personExistsSQL,
 	projectHoursSQL,

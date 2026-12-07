@@ -88,6 +88,7 @@ func TestConnectPreparesEveryStatement(t *testing.T) {
 		{"MatchingPeople", func() error { _, err := s.MatchingPeople(ctx, "a"); return err }},
 		{"PeopleByID", func() error { _, err := s.PeopleByID(ctx, []int{1, 2}); return err }},
 		{"WeeklyAllocation", func() error { _, err := s.WeeklyAllocation(ctx, []int{1, 2}, week); return err }},
+		{"WeeklyAllocationMatching", func() error { _, err := s.WeeklyAllocationMatching(ctx, "a", week); return err }},
 		{"UpdateWeeklyHours", func() error { _, err := s.UpdateWeeklyHours(ctx, 1, 30); return err }},
 		{"ProjectHours", func() error { _, err := s.ProjectHours(ctx, 4, week); return err }},
 	}

@@ -235,6 +235,8 @@ export function CapacityGrid({
         </p>
       )}
 
+      {/* Above the table: with infinite scroll the bottom of the list may never be reached. */}
+      {showTable && <Legend />}
       {showTable && (
         <div
           ref={v.ref}
@@ -273,7 +275,6 @@ export function CapacityGrid({
           </table>
         </div>
       )}
-      {showTable && <Legend />}
       {opened && <BreakdownPopover cell={opened} onClose={closeBreakdown} />}
     </section>
   )

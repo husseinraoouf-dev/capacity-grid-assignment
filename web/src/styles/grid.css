@@ -39,11 +39,20 @@
   top: calc(var(--app-bar-h, 0px) + var(--filter-bar-h, 0px));
   z-index: 10;
   /* Square and page-coloured, so the rows scrolling underneath never show
-     past the inner card's rounded corners, pinned or not. */
+     past the inner card's rounded corners, pinned or not. It reaches a
+     shadow's width past the card on both sides: the frame's shadow runs the
+     whole height of the grid, and without this its straight edge showed
+     beside the pinned header's rounded corners. The header card draws its
+     own shadow instead, clipped at the strip's bottom so it never falls on
+     the rows. */
+  margin-inline: calc(-1 * var(--shadow-gutter));
+  padding-inline: var(--shadow-gutter);
+  clip-path: inset(0);
   background: var(--bg);
 }
 
 .grid-head-inner {
+  box-shadow: var(--shadow-md);
   overflow: hidden;
   background: var(--surface-2);
   border: 1px solid var(--line);

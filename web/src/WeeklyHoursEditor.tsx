@@ -52,7 +52,7 @@ export function WeeklyHoursEditor({ name, weeklyHours, onSave }: Props) {
       await onSave(hours)
       setEditing(false)
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Saving failed. Try again.')
+      setError(`Not saved. ${err instanceof ApiError ? err.message : 'Try again.'}`)
     } finally {
       setSaving(false)
     }

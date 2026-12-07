@@ -1,9 +1,13 @@
+import { useState } from 'react'
 import { addDays, formatDate, isISODate, mondayOf, shiftWeeks, today, weeksStarting, type Range } from './dates'
 
 type Props = {
   range: Range
   onChange: (r: Range) => void
 }
+
+/** Mirrors maxWeeks in api/weeks.go; the API enforces it, this just says so up front. */
+export const MAX_WEEKS = 106
 
 /** Number of whole weeks the range covers once widened to Monday..Sunday. */
 export function weekCount(r: Range): number {
@@ -31,32 +35,48 @@ export function withTo(r: Range, to: string): Range {
 }
 
 export function RangeControls({ range, onChange }: Props) {
+  const [rejected, setRejected] = useState<string | null>(null)
   const weeks = weekCount(range)
   const first = mondayOf(range.from)
   const last = mondayOf(range.to)
 
+  // Inputs are controlled, so a rejected pick snaps back to the current range.
+  function apply(next: Range) {
+    if (weekCount(next) > MAX_WEEKS) {
+      setRejected(`Pick at most ${MAX_WEEKS} weeks (about two years).`)
+      return
+    }
+    setRejected(null)
+    onChange(next)
+  }
+
   return (
     <div className="range-controls" role="group" aria-label="Date range">
-      <button type="button" onClick={() => onChange(shiftWeeks(range, -1))}>
+      <button type="button" onClick={() => apply(shiftWeeks(range, -1))}>
         ← Previous week
       </button>
-      <button type="button" onClick={() => onChange(weeksStarting(today(), weeks))}>
+      <button type="button" onClick={() => apply(weeksStarting(today(), weeks))}>
         This week
       </button>
-      <button type="button" onClick={() => onChange(shiftWeeks(range, 1))}>
+      <button type="button" onClick={() => apply(shiftWeeks(range, 1))}>
         Next week →
       </button>
       <label>
         From
-        <input type="date" value={range.from} onChange={(e) => onChange(withFrom(range, e.target.value))} />
+        <input type="date" value={range.from} onChange={(e) => apply(withFrom(range, e.target.value))} />
       </label>
       <label>
         To
-        <input type="date" value={range.to} onChange={(e) => onChange(withTo(range, e.target.value))} />
+        <input type="date" value={range.to} onChange={(e) => apply(withTo(range, e.target.value))} />
       </label>
       <span className="range">
         {weeks} {weeks === 1 ? 'week' : 'weeks'}: {formatDate(first)} – {formatDate(addDays(last, 6))}
       </span>
+      {rejected && (
+        <span className="field-error range-error" role="alert">
+          {rejected}
+        </span>
+      )}
     </div>
   )
 }

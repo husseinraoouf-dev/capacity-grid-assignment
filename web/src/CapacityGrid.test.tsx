@@ -54,7 +54,7 @@ describe('CapacityGrid editing', () => {
 
     await editHours('200')
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('weeklyHours must be between 0 and 168')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Not saved. weeklyHours must be between 0 and 168')
     // The editor stays open with what the manager typed, ready to fix.
     expect(screen.getByLabelText('Weekly hours for Ana Ferreira')).toHaveValue(200)
     // Nothing was refetched, and nothing on screen claims the save happened.
@@ -72,7 +72,20 @@ describe('CapacityGrid editing', () => {
 
     await editHours('32')
 
-    expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't reach the server")
+    expect(await screen.findByRole('alert')).toHaveTextContent("Not saved. Couldn't reach the server")
+  })
+
+  it('does not show server internals when the API is down', async () => {
+    fetchMock.mockImplementation(async (_url: string, init?: RequestInit) =>
+      init?.method === 'PATCH' ? json(502, { error: 'connect ECONNREFUSED' }) : json(200, view(40)),
+    )
+    render(<CapacityGrid from="2025-12-29" to="2026-01-11" />)
+
+    await editHours('32')
+
+    const alert = await screen.findByRole('alert')
+    expect(alert).toHaveTextContent('Not saved. The server is unavailable right now.')
+    expect(alert).not.toHaveTextContent('ECONNREFUSED')
   })
 
   it('refetches after a save so dependent numbers are right', async () => {

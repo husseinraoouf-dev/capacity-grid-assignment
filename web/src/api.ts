@@ -59,11 +59,16 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
     throw new ApiError("Couldn't reach the server. Check your connection and try again.", 0)
   }
   const body: unknown = await res.json().catch(() => null)
+  if (res.status >= 500) {
+    // Includes the dev proxy's 502 when the API is down. Server-side details
+    // are not useful to a manager; the API logs them.
+    throw new ApiError('The server is unavailable right now. Try again in a moment.', res.status)
+  }
   if (!res.ok) {
     const message =
       body && typeof body === 'object' && 'error' in body && typeof body.error === 'string'
         ? body.error
-        : `The server returned an error (${res.status}).`
+        : `The request was rejected (${res.status}).`
     throw new ApiError(message, res.status)
   }
   return body as T

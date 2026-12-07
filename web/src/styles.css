@@ -86,6 +86,15 @@ body {
   margin-bottom: 1rem;
 }
 
+.range-controls .range {
+  margin: 0;
+}
+
+.range-controls .range-error {
+  flex-basis: auto;
+  margin: 0;
+}
+
 .range-controls label {
   display: inline-flex;
   align-items: center;
@@ -248,6 +257,14 @@ table.grid thead .col-name {
   border-color: var(--line);
 }
 
+/* Fixed width so opening the editor (and its error) doesn't reflow the grid. */
+table.grid .col-hours {
+  width: 13rem;
+  min-width: 13rem;
+  max-width: 13rem;
+  white-space: normal;
+}
+
 .hours-editor {
   display: flex;
   flex-wrap: wrap;
@@ -265,7 +282,6 @@ table.grid thead .col-name {
   margin: 0.2rem 0 0;
   padding: 0.2rem 0.4rem;
   font-size: 0.85em;
-  max-width: 16rem;
 }
 
 .legend {

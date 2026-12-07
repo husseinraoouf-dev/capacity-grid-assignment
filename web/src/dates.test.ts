@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { addDays, isISODate, mondayOf, shiftWeeks, today, weeksStarting } from './dates'
-import { weekCount, withFrom, withTo } from './RangeControls'
+import { MAX_WEEKS, weekCount, withFrom, withTo } from './RangeControls'
 
 describe('date helpers', () => {
   afterEach(() => {
@@ -45,6 +45,8 @@ describe('range controls', () => {
   it('counts whole weeks the API will return', () => {
     expect(weekCount(r)).toBe(3)
     expect(weekCount({ from: '2026-01-07', to: '2026-01-07' })).toBe(1)
+    // Same widening as the API: two calendar years fit under the cap.
+    expect(weekCount({ from: '2025-01-01', to: '2026-12-31' })).toBeLessThanOrEqual(MAX_WEEKS)
   })
 
   it('drags the other edge along instead of allowing an inverted range', () => {

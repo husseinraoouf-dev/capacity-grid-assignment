@@ -57,3 +57,11 @@ left unfinished. Append as you go; a line or two per entry is right.
 
 - Vitest (`docker compose exec web npm test`): date maths incl. a zone west of UTC and a DST boundary, range-edge dragging, cell bands, and the grid's two save paths — failed save (message shown, typed value kept, no refetch, nothing claims success) and successful save (one PATCH, one refetch, 40h now shows as over against 32h). `fetch` is stubbed; no MSW, to stay within installed deps.
 - Tried `process.env.TZ` in tests first — works at runtime but `tsc` fails without `@types/node`; `vi.stubEnv` does the same with no new dependency. The Auckland "today" test only passes if the TZ switch is real, so it isn't vacuous.
+
+## 2026-12-07 — opened it and used it (verification)
+
+- Numbers on screen match the hand oracle for people 1–5. Cross-checked the API against an independent brute-force SQL (day-by-day join, same weekday rule) for all 500 people over 2025-01-06..2026-12-27: 13,550 non-zero person-weeks, 0 mismatches. (Same rule on both sides — this checks the implementation, not the rule.)
+- Saved Ana 40→32 in the UI: her 40h week flipped to over, page summary went 4→5, no reload. Tried 200 → server's message shown, typed value kept, numbers unchanged. Stopped the api container mid-session → save failed visibly, banner offered Retry, restarting the api and pressing Save again worked. Restored Ana/Bo to 40 afterwards.
+- **Found and fixed by looking:** (1) opening the editor widened the hours column ~4x and shoved the grid sideways — fixed width now; (2) a previous "Saved …" notice stayed next to a new failure — cleared on each attempt; (3) with the API down, the Vite proxy returns 502, which showed as "The server returned an error (502)" — any 5xx now reads as "server unavailable", and the editor prefixes "Not saved." so it's unambiguous; (4) picking a >2-year range surfaced the raw API message in a stale-data banner with a pointless Retry — the range controls now refuse it inline (cap mirrors `maxWeeks`; API still enforces).
+- Week nav, "This week" (2026-12-07, highlighted), mid-week picks widening to whole weeks, Arabic/Japanese search, and paging (51–100 of 500) all checked in the browser.
+- Left as-is: the page summary counts over-allocated people on *this page* only, not across all 500 — a server-side count/filter is the real fix (see deferred filter above).

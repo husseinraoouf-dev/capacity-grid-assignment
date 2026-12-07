@@ -30,6 +30,7 @@ export function CapacityGrid({ from, to, pageSize = 50 }: Props) {
   const { data, error, loading, reload } = useCapacity({ from, to, q, limit: pageSize, offset })
 
   async function saveHours(person: PersonCapacity, hours: number) {
+    setNotice('') // don't leave an earlier "Saved" next to a new attempt
     await updateWeeklyHours(person.id, hours) // throws ApiError; the editor shows it
     const refreshed = await reload()
     setNotice(

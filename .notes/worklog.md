@@ -117,3 +117,10 @@ left unfinished. Append as you go; a line or two per entry is right.
 - **A new mutation**: copy `useUpdateWeeklyHours` — optimistic patch, per-entity rollback, write server data back, invalidate what depends on it.
 - **A new grid column or cell visual**: `PersonRow` in `CapacityGrid.tsx`; styling via tokens in `web/src/styles/tokens.css`. Rows must stay within `--row-h`.
 - **UI primitives**: `web/src/ui/` (Popover, Toast, Logo, shortcuts, fit) are feature-agnostic; feature components live in `web/src/components/`.
+
+## 2026-12-07 — theme switcher
+
+- System / Light / Dark radio group in the app bar; System is the default and sets no attribute, so the OS preference (prefers-color-scheme) applies. Light/Dark set `data-theme` on `<html>`, which the tokens already honoured.
+- The choice is kept in localStorage (System clears it) and applied in `main.tsx` before React's first render. That's client-side, so a refresh with a non-system choice can flash the OS theme for a frame. **Deferred:** a cookie + rendering `data-theme` on the server would remove the flash; there's no SSR here (Vite SPA).
+- Storage access is wrapped in try/catch (private mode / blocked storage just means the choice isn't remembered).
+- The theme-color `<meta>` tags still follow the OS, not the manual override — minor, deferred.

@@ -4,6 +4,10 @@ import { createRoot } from 'react-dom/client'
 import { App } from './App'
 import { createQueryClient } from './data/queryClient'
 import './styles.css'
+import { applyTheme, readTheme } from './ui/theme'
+
+// Apply a saved light/dark choice before the first render to keep the flash short.
+applyTheme(readTheme())
 
 const queryClient = createQueryClient()
 

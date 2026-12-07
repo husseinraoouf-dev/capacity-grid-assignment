@@ -3,6 +3,7 @@ import { CapacityGrid } from './CapacityGrid'
 import { RangeControls } from './RangeControls'
 import { isISODate, type Range } from './dates'
 import { Logo } from './ui/Logo'
+import { ThemeSwitcher } from './ui/ThemeSwitcher'
 import { readCssWidths, useFitWeeks } from './ui/useFitWeeks'
 
 // Opens on the weeks the seed's hand-written people are booked in. The range
@@ -38,6 +39,7 @@ export function App() {
       <header className="app-bar">
         <div className="app-bar-inner">
           <Logo size={30} />
+          <ThemeSwitcher />
         </div>
       </header>
       <main className="app-main">

@@ -27,7 +27,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /api/people/{id}/projects", s.handlePersonProjects)
 	mux.HandleFunc("GET /api/capacity", s.handleCapacity)
 	mux.HandleFunc("GET /api/capacity/summary", s.handleSummary)
-	return mux
+	return compress(mux)
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {

@@ -1,11 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import type { Person, WeekCell } from './api'
 import { cellTone, describeCell, formatHours } from './cells'
 import { formatDate, formatMonthDay, mondayOf, today, type ISODate } from './dates'
-import { PEOPLE_PAGE_SIZE, pageIds, useChunkCells, usePeople, usePrefetchNeighbours, useSummary } from './data/queries'
+import { CellBreakdown } from './components/CellBreakdown'
+import { SummaryBar } from './components/SummaryBar'
+import { PEOPLE_PAGE_SIZE, pageIds, useChunkCells, usePeople, usePersonProjects, usePrefetchNeighbours, useSummary } from './data/queries'
 import { usePendingHours, useUpdateWeeklyHours } from './data/useUpdateWeeklyHours'
 import { useVirtualRows } from './data/useVirtualRows'
 import { weeksBetween } from './data/weeks'
+import { Popover } from './ui/Popover'
 import { Toast, type ToastData } from './ui/Toast'
 import { saveFailureMessage, WeeklyHoursEditor, type SaveFailure } from './WeeklyHoursEditor'
 
@@ -14,7 +17,7 @@ type Props = {
   to: ISODate
   /** People per request; also the size of a cell chunk. */
   pageSize?: number
-  /** Only people over capacity somewhere in the range. */
+  /** Start with only people over capacity somewhere in the range (the summary bar toggles it). */
   overOnly?: boolean
   /** Fixed row height in px; virtualization depends on every row having it. */
   rowHeight?: number
@@ -40,11 +43,14 @@ export function CapacityGrid({
   from,
   to,
   pageSize = PEOPLE_PAGE_SIZE,
-  overOnly = false,
+  overOnly: initialOverOnly = false,
   rowHeight = ROW_HEIGHT,
   prefetchAdjacent = true,
 }: Props) {
   const [search, setSearch] = useState('')
+  const [overOnly, setOverOnly] = useState(initialOverOnly)
+  const [opened, setOpened] = useState<OpenedCell | null>(null)
+  const closeBreakdown = useCallback(() => setOpened(null), [])
   const q = useDebounced(search.trim(), 250)
   const weeks = useMemo(() => weeksBetween(from, to), [from, to])
 
@@ -161,6 +167,7 @@ export function CapacityGrid({
         failure={failures.get(person.id)}
         onSave={saveHours}
         onCancel={clearFailure}
+        onOpenCell={setOpened}
       />,
     )
   }
@@ -203,10 +210,20 @@ export function CapacityGrid({
         </div>
       )}
 
-      <p className="summary">{summaryText(summary.data, q)}</p>
+      <SummaryBar
+        summary={summary.data}
+        loading={summary.isFetching}
+        overOnly={overOnly}
+        onOverOnlyChange={setOverOnly}
+      />
+      <p className="visually-hidden" aria-live="polite">
+        {summaryText(summary.data, q)}
+      </p>
 
       {pages && loaded === 0 && !people.isFetching && (
-        <p className="placeholder">{q ? `No one matches “${q}”.` : 'No people to show.'}</p>
+        <p className="placeholder">
+          {overOnly ? 'Nobody is over capacity in these weeks.' : q ? `No one matches “${q}”.` : 'No people to show.'}
+        </p>
       )}
 
       {showTable && (
@@ -248,6 +265,7 @@ export function CapacityGrid({
         </div>
       )}
       {showTable && <Legend />}
+      {opened && <BreakdownPopover cell={opened} onClose={closeBreakdown} />}
     </section>
   )
 }
@@ -270,6 +288,38 @@ type RowProps = {
   failure: Failure | undefined
   onSave: (person: Person, hours: number) => void
   onCancel: (id: number) => void
+  onOpenCell: (cell: OpenedCell) => void
+}
+
+/** A grid cell whose project breakdown is open, and the element to anchor it to. */
+type OpenedCell = { person: Person; week: ISODate; cell: WeekCell; anchor: HTMLElement }
+
+/** Fill of the cell's utilisation bar: share of capacity used (capped by CSS at 1). */
+function loadOf(cell: WeekCell): number {
+  if (cell.capacity > 0) return cell.allocated / cell.capacity
+  return cell.allocated > 0 ? 1 : 0
+}
+
+/** Per-project hours for one cell, fetched only while open (and cached after). */
+function BreakdownPopover({ cell, onClose }: { cell: OpenedCell; onClose: () => void }) {
+  const projects = usePersonProjects(cell.person.id, cell.week, true)
+  return (
+    <Popover anchor={cell.anchor} onClose={onClose} label={`${cell.person.name}, week breakdown`}>
+      <CellBreakdown
+        personName={cell.person.name}
+        week={cell.week}
+        data={
+          projects.data && {
+            allocatedHours: projects.data.allocatedHours,
+            capacityHours: cell.cell.capacity,
+            projects: projects.data.projects,
+          }
+        }
+        loading={projects.isPending}
+        error={projects.isError ? projects.error.message : null}
+      />
+    </Popover>
+  )
 }
 
 function PersonRow({
@@ -282,6 +332,7 @@ function PersonRow({
   failure,
   onSave,
   onCancel,
+  onOpenCell,
 }: RowProps) {
   return (
     <tr style={{ height }} className={pending ? 'is-pending' : undefined}>
@@ -314,15 +365,23 @@ function PersonRow({
             key={w}
             className={`cell tone-${cellTone(cell)}${current}${pending ? ' is-pending' : ''}`}
             title={pending ? `${describeCell(cell)} (saving…)` : describeCell(cell)}
+            style={{ '--load': loadOf(cell) } as CSSProperties}
           >
-            {cell.overAllocated && (
-              <span className="over-mark" aria-hidden="true">
-                ▲
-              </span>
-            )}
-            <span className="alloc">{formatHours(cell.allocated)}</span>
-            <span className="cap">/{formatHours(cell.capacity)}</span>
-            <span className="visually-hidden">{cell.overAllocated ? ' hours, over capacity' : ' hours'}</span>
+            <button
+              type="button"
+              className="cell-button"
+              onClick={(e) => onOpenCell({ person, week: w, cell, anchor: e.currentTarget })}
+              aria-label={`${person.name}, week of ${formatDate(w)}: ${describeCell(cell)}. Show projects`}
+            >
+              {cell.overAllocated && (
+                <span className="over-mark" aria-hidden="true">
+                  ▲
+                </span>
+              )}
+              <span className="alloc">{formatHours(cell.allocated)}</span>
+              <span className="cap">/{formatHours(cell.capacity)}</span>
+              <span className="visually-hidden">{cell.overAllocated ? ' hours, over capacity' : ' hours'}</span>
+            </button>
           </td>
         )
       })}

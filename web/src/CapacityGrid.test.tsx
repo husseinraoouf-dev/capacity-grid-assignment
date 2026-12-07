@@ -61,6 +61,13 @@ function fakeServer({ total = 1 }: { total?: number } = {}) {
           people: ids.map((id) => ({ id, weeks: weeks.map((w) => cell(id, w)) })),
         })
       }
+      const projects = u.pathname.match(/^\/api\/people\/(\d+)\/projects$/)
+      if (projects) {
+        const id = Number(projects[1])
+        const week = weeksBetween(qs.get('week')!, qs.get('week')!)[0]
+        const hours = allocated(id, week)
+        return json(200, { week, allocatedHours: hours, projects: hours ? [{ id: 1, name: 'Atlas', hours }] : [] })
+      }
       return json(404, { error: 'not found' })
     },
     store(id: number, hours: number, from: string, to: string): Response {
@@ -351,5 +358,44 @@ describe('CapacityGrid editing', () => {
     expect(JSON.parse(String(patchCalls()[1][1].body))).toEqual({ weeklyHours: 40 })
     expect(server.people[0].weeklyHours).toBe(40)
     expect(anaCells()[0]).not.toHaveTextContent('over')
+  })
+})
+
+const projectCalls = () => urls().filter((u) => /^\/api\/people\/\d+\/projects/.test(u))
+
+describe('CapacityGrid manager tools', () => {
+  it('opens a cell’s project breakdown, fetched once and then cached', async () => {
+    renderGrid()
+    const openWeek = async () =>
+      fireEvent.click(await screen.findByRole('button', { name: /Ana Ferreira, week of .*29.*Show projects/ }))
+
+    await openWeek()
+    const dialog = await screen.findByRole('dialog')
+    expect(await within(dialog).findByText('Atlas')).toBeInTheDocument()
+    expect(projectCalls()).toEqual(['/api/people/1/projects?week=2025-12-29'])
+
+    fireEvent.keyDown(dialog, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    await openWeek()
+    expect(await within(await screen.findByRole('dialog')).findByText('Atlas')).toBeInTheDocument()
+    expect(projectCalls()).toHaveLength(1)
+  })
+
+  it('“Only over capacity” asks the API for the over-filtered list of this range', async () => {
+    renderGrid()
+    await screen.findByText('Ana Ferreira')
+    fireEvent.click(screen.getByRole('switch', { name: /Only over capacity/ }))
+    await waitFor(() =>
+      expect(peopleCalls().some((u) => /over=true/.test(u) && /from=2025-12-29/.test(u) && /to=2026-01-11/.test(u))).toBe(true),
+    )
+  })
+
+  it('a quick pick saves straight away', async () => {
+    renderGrid()
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit weekly hours for Ana Ferreira' }))
+    fireEvent.click(within(screen.getByRole('group', { name: 'Quick weekly hours for Ana Ferreira' })).getByRole('button', { name: '32h' }))
+    await waitFor(() => expect(patchCalls()).toHaveLength(1))
+    expect(JSON.parse(String(patchCalls()[0][1]!.body))).toEqual({ weeklyHours: 32 })
+    expect(await within(anaRow()).findByRole('button', { name: 'Edit weekly hours for Ana Ferreira' })).toHaveTextContent('32h')
   })
 })

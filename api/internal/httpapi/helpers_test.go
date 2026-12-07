@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"io"
@@ -16,7 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// newTestServer returns a server bound to a transaction on the seeded
+// newTestServer returns the API bound to a transaction on the seeded
 // database. The transaction is rolled back when the test ends, so tests can
 // write freely without leaking into each other or into the dev database.
 //
@@ -53,9 +55,7 @@ func do(t *testing.T, h http.Handler, method, path, body string) *httptest.Respo
 	if body != "" {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-	return rec
+	return serve(h, req)
 }
 
 func decode[T any](t *testing.T, rec *httptest.ResponseRecorder) T {
@@ -70,6 +70,50 @@ func decode[T any](t *testing.T, rec *httptest.ResponseRecorder) T {
 	return v
 }
 
+func newRequest(method, path string) *http.Request {
+	return httptest.NewRequest(method, path, nil)
+}
+
+func serve(h http.Handler, req *http.Request) *httptest.ResponseRecorder {
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+func gunzip(t *testing.T, b []byte) string {
+	t.Helper()
+	zr, err := gzip.NewReader(bytes.NewReader(b))
+	if err != nil {
+		t.Fatalf("gzip: %v", err)
+	}
+	out, err := io.ReadAll(zr)
+	if err != nil {
+		t.Fatalf("gzip: %v", err)
+	}
+	return string(out)
+}
+
+// getOK GETs path, requires 200 and decodes the body.
+func getOK[T any](t *testing.T, h http.Handler, path string) T {
+	t.Helper()
+	rec := do(t, h, http.MethodGet, path, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET %s: status %d: %s", path, rec.Code, rec.Body)
+	}
+	return decode[T](t, rec)
+}
+
+// requireError checks the status and that the body is {"error": "..."}.
+func requireError(t *testing.T, rec *httptest.ResponseRecorder, status int) {
+	t.Helper()
+	if rec.Code != status {
+		t.Fatalf("status %d, want %d: %s", rec.Code, status, rec.Body)
+	}
+	if e := decode[wireError](t, rec); e.Error == "" {
+		t.Fatal("error body has no message")
+	}
+}
+
 // Wire types, written out independently of the production structs so the
 // tests pin the JSON contract the web client depends on.
 
@@ -80,20 +124,58 @@ type wireCell struct {
 }
 
 type wirePerson struct {
-	ID          int        `json:"id"`
-	Name        string     `json:"name"`
-	WeeklyHours float64    `json:"weeklyHours"`
-	Weeks       []wireCell `json:"weeks"`
+	ID          int     `json:"id"`
+	Name        string  `json:"name"`
+	WeeklyHours float64 `json:"weeklyHours"`
 }
 
-type wireCapacity struct {
-	From   string       `json:"from"`
-	To     string       `json:"to"`
-	Weeks  []string     `json:"weeks"`
+// GET /api/people
+type wirePeople struct {
 	Total  int          `json:"total"`
 	Limit  int          `json:"limit"`
 	Offset int          `json:"offset"`
 	People []wirePerson `json:"people"`
+}
+
+// GET /api/capacity
+type wireCapacity struct {
+	From   string   `json:"from"`
+	To     string   `json:"to"`
+	Weeks  []string `json:"weeks"`
+	People []struct {
+		ID    int        `json:"id"`
+		Weeks []wireCell `json:"weeks"`
+	} `json:"people"`
+}
+
+// GET /api/capacity/summary
+type wireSummary struct {
+	From           string  `json:"from"`
+	To             string  `json:"to"`
+	People         int     `json:"people"`
+	OverPeople     int     `json:"overPeople"`
+	AllocatedHours float64 `json:"allocatedHours"`
+	CapacityHours  float64 `json:"capacityHours"`
+}
+
+// PATCH /api/people/{id}
+type wireUpdate struct {
+	Person wirePerson `json:"person"`
+	From   string     `json:"from"`
+	To     string     `json:"to"`
+	Weeks  []string   `json:"weeks"`
+	Cells  []wireCell `json:"cells"`
+}
+
+// GET /api/people/{id}/projects
+type wireProjects struct {
+	Week           string  `json:"week"`
+	AllocatedHours float64 `json:"allocatedHours"`
+	Projects       []struct {
+		ID    int     `json:"id"`
+		Name  string  `json:"name"`
+		Hours float64 `json:"hours"`
+	} `json:"projects"`
 }
 
 type wireError struct {

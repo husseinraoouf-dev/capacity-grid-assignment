@@ -2,8 +2,8 @@ package httpapi
 
 import (
 	"net/http"
-	"net/url"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -17,74 +17,42 @@ import (
 func TestCapacityKnownPeople(t *testing.T) {
 	h := newTestServer(t)
 
-	type week struct {
-		allocated, capacity float64
-		over                bool
+	got := getOK[wireCapacity](t, h, "/api/capacity?from=2025-12-29&to=2026-01-16&ids=1,2,3,4,5")
+
+	if want := []string{"2025-12-29", "2026-01-05", "2026-01-12"}; !slices.Equal(got.Weeks, want) {
+		t.Fatalf("weeks = %v, want %v", got.Weeks, want)
 	}
-	cases := []struct {
-		name  string
-		id    int
-		weeks [3]week // 2025-12-29, 2026-01-05, 2026-01-12
-	}{
-		{"Ana Ferreira", 1, [3]week{{40, 40, false}, {0, 40, false}, {30, 40, false}}},
-		{"Bo Lindqvist", 2, [3]week{{0, 40, false}, {32, 40, false}, {8, 40, false}}},
-		{"Cem Aydin", 3, [3]week{{0, 20, false}, {4, 20, false}, {12, 20, false}}},
-		{"Dee Okafor", 4, [3]week{{0, 40, false}, {45, 40, true}, {40, 40, false}}},
-		{"Eli Nakamura", 5, [3]week{{0, 0, false}, {20, 0, true}, {0, 0, false}}},
+	if got.From != "2025-12-29" || got.To != "2026-01-18" {
+		t.Errorf("range = %s..%s, want 2025-12-29..2026-01-18", got.From, got.To)
 	}
 
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			q := url.Values{"from": {"2025-12-29"}, "to": {"2026-01-16"}, "q": {c.name}}
-			rec := do(t, h, http.MethodGet, "/api/capacity?"+q.Encode(), "")
-			if rec.Code != http.StatusOK {
-				t.Fatalf("status %d: %s", rec.Code, rec.Body)
-			}
-			got := decode[wireCapacity](t, rec)
-
-			if want := []string{"2025-12-29", "2026-01-05", "2026-01-12"}; !slices.Equal(got.Weeks, want) {
-				t.Fatalf("weeks = %v, want %v", got.Weeks, want)
-			}
-			if got.From != "2025-12-29" || got.To != "2026-01-18" {
-				t.Errorf("range = %s..%s, want 2025-12-29..2026-01-18", got.From, got.To)
-			}
-			if len(got.People) != 1 || got.Total != 1 {
-				t.Fatalf("got %d people (total %d), want exactly %s", len(got.People), got.Total, c.name)
-			}
-			p := got.People[0]
-			if p.ID != c.id || p.Name != c.name {
-				t.Fatalf("person = %d %q, want %d %q", p.ID, p.Name, c.id, c.name)
-			}
-			if len(p.Weeks) != len(got.Weeks) {
-				t.Fatalf("person has %d cells for %d weeks", len(p.Weeks), len(got.Weeks))
-			}
-			for i, w := range c.weeks {
-				cell := p.Weeks[i]
-				if cell.Allocated != w.allocated || cell.Capacity != w.capacity || cell.OverAllocated != w.over {
-					t.Errorf("week %s = %+v, want allocated=%v capacity=%v over=%v",
-						got.Weeks[i], cell, w.allocated, w.capacity, w.over)
-				}
-			}
-		})
+	want := map[int][]wireCell{
+		1: {{40, 40, false}, {0, 40, false}, {30, 40, false}}, // Ana
+		2: {{0, 40, false}, {32, 40, false}, {8, 40, false}},  // Bo
+		3: {{0, 20, false}, {4, 20, false}, {12, 20, false}},  // Cem
+		4: {{0, 40, false}, {45, 40, true}, {40, 40, false}},  // Dee
+		5: {{0, 0, false}, {20, 0, true}, {0, 0, false}},      // Eli
+	}
+	if len(got.People) != len(want) {
+		t.Fatalf("got %d people, want %d", len(got.People), len(want))
+	}
+	for _, p := range got.People {
+		if !slices.Equal(p.Weeks, want[p.ID]) {
+			t.Errorf("person %d: weeks = %+v, want %+v", p.ID, p.Weeks, want[p.ID])
+		}
 	}
 }
 
-func TestCapacityListsPeopleWithNothingAllocated(t *testing.T) {
+func TestCapacityKeepsRequestedOrderAndSkipsUnknownIDs(t *testing.T) {
 	h := newTestServer(t)
 
-	// Well past the last assignment in the seed: everyone is still listed.
-	rec := do(t, h, http.MethodGet, "/api/capacity?from=2030-01-07&to=2030-01-13&limit=500", "")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status %d: %s", rec.Code, rec.Body)
-	}
-	got := decode[wireCapacity](t, rec)
-	if got.Total != 500 || len(got.People) != 500 {
-		t.Fatalf("total=%d people=%d, want 500/500", got.Total, len(got.People))
-	}
+	got := getOK[wireCapacity](t, h, "/api/capacity?from=2026-01-05&to=2026-01-11&ids=4,999999,1")
+	var ids []int
 	for _, p := range got.People {
-		if len(p.Weeks) != 1 || p.Weeks[0].Allocated != 0 {
-			t.Fatalf("%s: weeks = %+v, want one empty week", p.Name, p.Weeks)
-		}
+		ids = append(ids, p.ID)
+	}
+	if !slices.Equal(ids, []int{4, 1}) {
+		t.Fatalf("ids = %v, want [4 1]", ids)
 	}
 }
 
@@ -92,11 +60,7 @@ func TestCapacityMidWeekRangeCoversWholeWeek(t *testing.T) {
 	h := newTestServer(t)
 
 	// Asking for a single Wednesday still reports Bo's whole week, not a slice of it.
-	rec := do(t, h, http.MethodGet, "/api/capacity?from=2026-01-07&to=2026-01-07&q=Bo+Lindqvist", "")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status %d: %s", rec.Code, rec.Body)
-	}
-	got := decode[wireCapacity](t, rec)
+	got := getOK[wireCapacity](t, h, "/api/capacity?from=2026-01-07&to=2026-01-07&ids=2")
 	if !slices.Equal(got.Weeks, []string{"2026-01-05"}) {
 		t.Fatalf("weeks = %v", got.Weeks)
 	}
@@ -105,67 +69,70 @@ func TestCapacityMidWeekRangeCoversWholeWeek(t *testing.T) {
 	}
 }
 
-func TestCapacityPagination(t *testing.T) {
-	h := newTestServer(t)
-
-	page := func(offset string) wireCapacity {
-		rec := do(t, h, http.MethodGet, "/api/capacity?from=2026-01-05&to=2026-01-11&limit=3&offset="+offset, "")
-		if rec.Code != http.StatusOK {
-			t.Fatalf("status %d: %s", rec.Code, rec.Body)
-		}
-		return decode[wireCapacity](t, rec)
-	}
-	first, second := page("0"), page("3")
-
-	if first.Total != 500 || first.Limit != 3 || first.Offset != 0 || len(first.People) != 3 {
-		t.Fatalf("first page: total=%d limit=%d offset=%d people=%d", first.Total, first.Limit, first.Offset, len(first.People))
-	}
-	if second.Offset != 3 || len(second.People) != 3 {
-		t.Fatalf("second page: offset=%d people=%d", second.Offset, len(second.People))
-	}
-	seen := map[int]bool{}
-	for _, p := range append(first.People, second.People...) {
-		if seen[p.ID] {
-			t.Fatalf("person %d appears on both pages", p.ID)
-		}
-		seen[p.ID] = true
-	}
-}
-
-func TestCapacitySearchTreatsWildcardsLiterally(t *testing.T) {
-	h := newTestServer(t)
-
-	rec := do(t, h, http.MethodGet, "/api/capacity?from=2026-01-05&to=2026-01-11&q=%25", "")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status %d: %s", rec.Code, rec.Body)
-	}
-	if got := decode[wireCapacity](t, rec); got.Total != 0 {
-		t.Fatalf("q=%% matched %d people, want 0", got.Total)
-	}
-}
-
 func TestCapacityRejectsBadInput(t *testing.T) {
 	h := newTestServer(t)
 
+	tooMany := strings.Repeat("1,", 500) + "1"
 	for _, query := range []string{
-		"",
-		"from=2026-01-05",
-		"from=nope&to=2026-01-11",
-		"from=2026-01-11&to=2026-01-05",
-		"from=2020-01-01&to=2026-01-01",
-		"from=2026-01-05&to=2026-01-11&limit=0",
-		"from=2026-01-05&to=2026-01-11&limit=100000",
-		"from=2026-01-05&to=2026-01-11&limit=ten",
-		"from=2026-01-05&to=2026-01-11&offset=-1",
+		"ids=1",
+		"from=2026-01-05&ids=1",
+		"from=nope&to=2026-01-11&ids=1",
+		"from=2026-01-11&to=2026-01-05&ids=1",
+		"from=2020-01-01&to=2026-01-01&ids=1",
+		"from=2026-01-05&to=2026-01-11",
+		"from=2026-01-05&to=2026-01-11&ids=",
+		"from=2026-01-05&to=2026-01-11&ids=abc",
+		"from=2026-01-05&to=2026-01-11&ids=0",
+		"from=2026-01-05&to=2026-01-11&ids=1,,2",
+		"from=2026-01-05&to=2026-01-11&ids=" + tooMany,
 	} {
-		t.Run(query, func(t *testing.T) {
-			rec := do(t, h, http.MethodGet, "/api/capacity?"+query, "")
-			if rec.Code != http.StatusBadRequest {
-				t.Fatalf("status %d, want 400: %s", rec.Code, rec.Body)
-			}
-			if e := decode[wireError](t, rec); e.Error == "" {
-				t.Fatal("error body has no message")
-			}
+		name := query
+		if len(name) > 60 {
+			name = name[:60] + "…"
+		}
+		t.Run(name, func(t *testing.T) {
+			requireError(t, do(t, h, http.MethodGet, "/api/capacity?"+query, ""), http.StatusBadRequest)
 		})
+	}
+}
+
+// Figures cross-checked with an independent day-by-day SQL query over the seed.
+func TestCapacitySummary(t *testing.T) {
+	h := newTestServer(t)
+
+	got := getOK[wireSummary](t, h, "/api/capacity/summary?from=2025-12-29&to=2026-01-16")
+	want := wireSummary{From: "2025-12-29", To: "2026-01-18", People: 500, OverPeople: 41, AllocatedHours: 11225, CapacityHours: 52104}
+	if got != want {
+		t.Fatalf("summary = %+v, want %+v", got, want)
+	}
+
+	got = getOK[wireSummary](t, h, "/api/capacity/summary?from=2025-12-29&to=2026-01-16&q=fatima")
+	if got.People != 8 || got.OverPeople != 1 {
+		t.Fatalf("q=fatima: people=%d over=%d, want 8/1", got.People, got.OverPeople)
+	}
+
+	requireError(t, do(t, h, http.MethodGet, "/api/capacity/summary?from=2026-01-05", ""), http.StatusBadRequest)
+}
+
+func TestResponsesAreCompressedWhenAccepted(t *testing.T) {
+	h := newTestServer(t)
+
+	req := newRequest(http.MethodGet, "/api/people?limit=500")
+	req.Header.Set("Accept-Encoding", "gzip, br")
+	rec := serve(h, req)
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Encoding") != "gzip" {
+		t.Fatalf("status %d, Content-Encoding %q", rec.Code, rec.Header().Get("Content-Encoding"))
+	}
+	if !strings.Contains(rec.Header().Get("Vary"), "Accept-Encoding") {
+		t.Errorf("Vary = %q, want Accept-Encoding", rec.Header().Get("Vary"))
+	}
+	body := gunzip(t, rec.Body.Bytes())
+	if !strings.Contains(body, `"total":500`) {
+		t.Fatalf("decompressed body doesn't look like the people list: %.80s", body)
+	}
+
+	plain := do(t, h, http.MethodGet, "/api/people?limit=1", "")
+	if plain.Header().Get("Content-Encoding") != "" {
+		t.Fatalf("compressed a response the client didn't ask to be compressed")
 	}
 }

@@ -2,28 +2,28 @@
 
 ## What did the spec not tell you?
 
-- **What a working day is.** Assignments often run through Saturday and Sunday. I count Monday–Friday only; counting calendar days would put Ana at 56h in a 40h week. The data has no holidays or time off, so none are assumed.
-- **What `hours_per_day` means.** Every assignment is stored as 15 rows whose values (0.125–1.0) add up to the real 2/4/5/6/8 hours, which I confirmed against the pre-snapshot seed in git history. Rows are summed, never de-duplicated or read as a fraction of a day.
-- **What a week is.** ISO Monday–Sunday, keyed by the Monday's date rather than the week number (29 Dec 2025 is week 1 of 2026). Ranges are widened to whole weeks, so no column shows a partial sum.
-- **What "over" means.** Strictly more than capacity: 40 of 40 is full, not over; 0 capacity with any hours (Eli) is over. The rule lives in one Go function, `NewCell`, used by the grid, the over-capacity filter and the summary. It is never repeated in SQL.
-- **Scale.** "Thousands of people × two years" shaped the API:
+- **What a working day is.** Assignments often run through Saturday and Sunday. I count Monday–Friday only; counting calendar days would put Ana at 56h in a 40h week. The data has no holidays or time off, so I assume none.
+- **What `hours_per_day` means.** Every assignment is stored as 15 rows whose values (0.125–1.0) add up to the real 2/4/5/6/8 hours; I confirmed this against the pre-snapshot seed in git history. So I sum the rows, never de-duplicate them or read them as a fraction of a day.
+- **What a week is.** I use ISO Monday–Sunday weeks, keyed by the Monday's date rather than the week number (29 Dec 2025 is week 1 of 2026), and widen every range to whole weeks so no column shows a partial sum.
+- **What "over" means.** I chose strictly more than capacity: 40 of 40 is full, not over; 0 capacity with any hours (Eli) is over. I kept the rule in one Go function, `NewCell`, used by the grid, the over-capacity filter and the summary, and never repeated it in SQL.
+- **Scale.** I designed for "thousands of people × two years":
   - people are paged and searched on the server; one request covers at most 106 weeks;
   - *who* (`GET /api/people`) is split from *their numbers* (`GET /api/capacity?ids=`), so the client caches numbers per week and fetches only the weeks it is missing;
   - the client renders only the rows on screen, loads more as you scroll, and prefetches the previous and next week in the background, so week navigation is instant.
-- **What happens after an edit.** The edit shows immediately (marked as saving). The PATCH returns that person's updated cells, so nothing is refetched. A failed save rolls back and reopens the editor with the reason; a successful one offers Undo. Anything else that may be stale (summary, off-screen weeks) refreshes in the background.
+- **What happens after an edit.** I went optimistic: the edit shows immediately (marked as saving). The PATCH returns that person's updated cells, so nothing is refetched. A failed save rolls back and reopens the editor with the reason; a successful one offers Undo. Anything else that may be stale (summary, off-screen weeks) refreshes in the background.
 - **What a failed save looks like.** The editor keeps the typed value with "Not saved. <reason>" and the numbers don't move. If the server is down it says "unavailable", not an error code.
 
 ## What did you notice that looked wrong?
 
 - **The data:** every assignment split into 15 fragments, and every `hours_per_day` below 1.
 - **Eli:** 0 weekly hours but 20h assigned. Shown as over capacity.
-- **No capacity history:** `weekly_hours` has one value, so an edit also rewrites past weeks. Left as is because the schema is fixed; the fix is effective-dated capacity.
-- **Concurrent edits:** the last save wins. Left as is.
-- **Performance, found by measuring rather than guessing:**
+- **No capacity history:** `weekly_hours` has one value, so an edit also rewrites past weeks. I left it because the schema is fixed; the fix is effective-dated capacity.
+- **Concurrent edits:** the last save wins. I left it for now.
+- **Performance — I measured rather than guessed:**
   - expanding all 15 fragments separately made the main query ~6× slower (1.25 s → 0.2 s after collapsing them first);
-  - the summary took ~450 ms, of which ~425 ms was Postgres JIT-compiling a query that runs in 1 ms. JIT is off for the API's connections (~20 ms now);
-  - at 300k people, summary and the over filter hung about 1 call in 5: passing 300k ids as one array made Postgres switch to a bad reusable plan. Fixed by filtering by name inside the SQL.
-- **Duplicated rule:** the weekday rule appears in two SQL queries. A SQL function would unify them, but the schema is fixed input.
+  - the summary took ~450 ms, of which ~425 ms was Postgres JIT-compiling a query that runs in 1 ms. I turned JIT off for the API's connections (~20 ms now);
+  - at 300k people, summary and the over filter hung about 1 call in 5: passing 300k ids as one array made Postgres switch to a bad reusable plan. I fixed it by filtering by name inside the SQL.
+- **Duplicated rule:** the weekday rule appears in two SQL queries. I'd unify them with a SQL function, but the schema is fixed input.
 
 ## What did the AI get wrong that you caught?
 
@@ -44,8 +44,8 @@
 
 ## Beyond the brief
 
-- **Process:** backend tests first, then code; one commit per step.
-- **Structure:** the API is split into rules (`internal/capacity`), SQL (`internal/store`) and HTTP (`internal/httpapi`). Rules depend on a `Store` interface with an in-memory fake, so they are tested without a database. See "How to extend" in `.notes/worklog.md`.
-- **Fewer and lighter requests:** split read model, PATCH returns cells, gzip (2.75 MB → 40 KB worst case), ETag/304 revalidation, queries prepared on connect, ±1-week prefetch.
-- **For managers:** summary chips with an "only over capacity" filter, per-project breakdown on a cell, quick-pick hours with Undo, keyboard shortcuts, fit to screen, theme switcher, and every filter kept in the URL.
-- **Scale checked, not assumed:** the 300k-person run is what found the hang above.
+- **Process:** I wrote the backend tests first, then the code, and committed one step at a time.
+- **Structure:** I split the API into rules (`internal/capacity`), SQL (`internal/store`) and HTTP (`internal/httpapi`). The rules depend on a `Store` interface with an in-memory fake, so I can test them without a database. See "How to extend" in `.notes/worklog.md`.
+- **Fewer and lighter requests:** I split the read model, made the PATCH return the updated cells, and added gzip (2.75 MB → 40 KB worst case), ETag/304 revalidation, queries prepared on connect and the ±1-week prefetch.
+- **For managers:** I added summary chips with an "only over capacity" filter, per-project breakdown on a cell, quick-pick hours with Undo, keyboard shortcuts, fit to screen, theme switcher, and every filter kept in the URL.
+- **Scale checked, not assumed:** I ran it against a 300k-person scratch database, which is what found the hang above.

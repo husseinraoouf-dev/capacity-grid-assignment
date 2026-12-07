@@ -23,7 +23,7 @@
 
 ## What did the AI get wrong that you caught?
 
-<!-- Pick the one YOU actually caught; this is the strongest candidate: -->
+- For saving an edit it went with "save, then reload the visible page" (pessimistic: wait for the server, refetch). For managers making many small edits that round trip was the friction. I had it switch to an optimistic update: show the new hours and over-flags immediately as pending, have the PATCH return that person's fresh cells so nothing is refetched, roll back (and reopen the editor with the reason) if the save fails, and offer Undo on success.
 - Near the deadline it proposed cutting scope to fit the time left. I told it not to cut scope and to parallelise instead; it then split the remaining work across workers by file ownership so the branches merged cleanly.
 <!-- Other candidates: it changed the API contract before updating the web client, so the app was broken for a few commits until 0a27013; its first editor layout shoved the grid sideways and showed "error (502)" to managers — only visible by opening the app. -->
 

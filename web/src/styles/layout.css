@@ -267,3 +267,14 @@
   color: var(--muted);
   font-size: var(--text-sm);
 }
+
+/* ---- fit to screen ---------------------------------------------------- */
+
+.fit-button {
+  color: var(--accent);
+}
+
+.fit-button [aria-hidden='true'] {
+  font-size: 1.1em;
+  line-height: 1;
+}

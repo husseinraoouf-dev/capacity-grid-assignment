@@ -47,3 +47,8 @@ left unfinished. Append as you go; a line or two per entry is right.
 - Search is debounced and server-side; the page offset is tied to the query it was set for, so a new search starts at page 1 without a wasted request.
 - Names render with `dir="auto"` for the Arabic/Hebrew entries.
 - **Deferred:** a server-side "only over-allocated people" filter — the most useful thing for a manager with thousands of people, but not in scope. Row virtualisation not needed at 50/page.
+
+## 2026-12-07 — range controls
+
+- Range lives in `App` and in the URL (`?from=&to=`, `replaceState`) so a view survives reload and can be shared. Kept the original default (2025-12-29..2026-01-16) because that's where the seed's hand-written people are booked; "This week" jumps to today keeping the current number of weeks.
+- Prev/next shift both ends by 7 days (length preserved). Picking a start after the end drags the end along (and vice versa) rather than allowing an invalid range. The >106-week cap is left to the API's 400, shown in the grid's error banner.

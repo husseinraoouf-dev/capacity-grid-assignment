@@ -5,6 +5,8 @@ import { RangeControls } from './RangeControls'
 import type { Range } from './dates'
 import { Logo } from './ui/Logo'
 import { ThemeSwitcher } from './ui/ThemeSwitcher'
+
+const SUBMITTED_BRANCH = 'https://github.com/husseinraoouf-dev/capacity-grid-assignment/tree/feat/capacity-view'
 import { useDebounced } from './ui/useDebounced'
 import { readCssWidths, useFitWeeks } from './ui/useFitWeeks'
 import { useStickyHeights } from './ui/useStickyHeights'
@@ -49,6 +51,14 @@ export function App() {
       <header className="app-bar" ref={appBar}>
         <div className="app-bar-inner">
           <Logo size={30} />
+          {/* This branch (fix/after-review) is a post-review demo; point to the clean submission. */}
+          <p className="review-note">
+            <span className="review-note-long">Includes changes made after the review.</span>
+            <span className="review-note-short">Post-review build.</span>{' '}
+            <a href={SUBMITTED_BRANCH} target="_blank" rel="noreferrer">
+              See the submitted version<span aria-hidden="true"> ↗</span>
+            </a>
+          </p>
           <ThemeSwitcher />
         </div>
       </header>

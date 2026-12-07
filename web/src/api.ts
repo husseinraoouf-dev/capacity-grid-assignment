@@ -1,42 +1,19 @@
 import type { ISODate } from './dates'
 
-// Mirrors api/capacity.go. Each person's `weeks` has one cell per entry in
-// the top-level `weeks`, in the same order.
+// Raw HTTP calls, one function per endpoint. Caching, batching and optimistic
+// updates live in ./data; nothing here knows about React.
+
+/** One person-week. Mirrors capacity.Cell in the API. */
 export type WeekCell = {
   allocated: number
   capacity: number
   overAllocated: boolean
 }
 
-export type PersonCapacity = {
-  id: number
-  name: string
-  weeklyHours: number
-  weeks: WeekCell[]
-}
-
-export type CapacityResponse = {
-  from: ISODate // widened to the Monday of the first week
-  to: ISODate // widened to the Sunday of the last week
-  weeks: ISODate[] // Monday of each week
-  total: number
-  limit: number
-  offset: number
-  people: PersonCapacity[]
-}
-
 export type Person = {
   id: number
   name: string
   weeklyHours: number
-}
-
-export type CapacityParams = {
-  from: ISODate
-  to: ISODate
-  q: string
-  limit: number
-  offset: number
 }
 
 /** An API failure with a message fit to show a manager. */
@@ -74,44 +51,112 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   return body as T
 }
 
-type PeoplePage = { total: number; limit: number; offset: number; people: Person[] }
-type CellsResponse = { from: ISODate; to: ISODate; weeks: ISODate[]; people: { id: number; weeks: WeekCell[] }[] }
+// ---- people ---------------------------------------------------------------
 
-/**
- * One grid page: who (GET /api/people) then their cells (GET /api/capacity?ids=).
- * The API keeps the two apart so cells can later be cached per week; this
- * joins them into the shape the grid renders.
- */
-export async function fetchCapacity(p: CapacityParams, signal?: AbortSignal): Promise<CapacityResponse> {
-  const pq = new URLSearchParams({ limit: String(p.limit), offset: String(p.offset) })
-  if (p.q) pq.set('q', p.q)
-  const page = await request<PeoplePage>(`/api/people?${pq}`, { signal })
-
-  if (page.people.length === 0) {
-    // Nobody to show cells for; the grid renders its empty state.
-    return { from: p.from, to: p.to, weeks: [], total: page.total, limit: page.limit, offset: page.offset, people: [] }
-  }
-
-  const cq = new URLSearchParams({ from: p.from, to: p.to, ids: page.people.map((x) => x.id).join(',') })
-  const cells = await request<CellsResponse>(`/api/capacity?${cq}`, { signal })
-  const byId = new Map(cells.people.map((c) => [c.id, c.weeks]))
-  return {
-    from: cells.from,
-    to: cells.to,
-    weeks: cells.weeks,
-    total: page.total,
-    limit: page.limit,
-    offset: page.offset,
-    people: page.people.map((person) => ({ ...person, weeks: byId.get(person.id) ?? [] })),
-  }
+export type PeopleFilter = {
+  q: string
+  /** Only people over capacity in [from, to]. */
+  overOnly: boolean
+  from: ISODate
+  to: ISODate
 }
 
-/** Saves weekly hours. The API also returns fresh cells when given a range. */
-export async function updateWeeklyHours(id: number, weeklyHours: number): Promise<Person> {
-  const res = await request<{ person: Person }>(`/api/people/${id}`, {
+export type PeoplePage = {
+  total: number
+  people: Person[]
+  /** What to pass back for the page after this one; null on the last page. */
+  next: PageParam | null
+}
+
+/**
+ * Where a page starts. Offsets today; switching to the API's keyset cursor is
+ * a change to this type and to fetchPeoplePage only.
+ */
+export type PageParam = number
+export const FIRST_PAGE: PageParam = 0
+
+/** GET /api/people — one page of people, sorted by name. */
+export async function fetchPeoplePage(
+  f: PeopleFilter,
+  page: PageParam,
+  limit: number,
+  signal?: AbortSignal,
+): Promise<PeoplePage> {
+  const qs = new URLSearchParams({ limit: String(limit), offset: String(page) })
+  if (f.q) qs.set('q', f.q)
+  if (f.overOnly) {
+    qs.set('over', 'true')
+    qs.set('from', f.from)
+    qs.set('to', f.to)
+  }
+  const res = await request<{ total: number; limit: number; offset: number; people: Person[] }>(`/api/people?${qs}`, {
+    signal,
+  })
+  const end = res.offset + res.people.length
+  return { total: res.total, people: res.people, next: end < res.total && res.people.length > 0 ? end : null }
+}
+
+// ---- cells ----------------------------------------------------------------
+
+export type CellsResponse = {
+  from: ISODate
+  to: ISODate
+  weeks: ISODate[]
+  people: { id: number; weeks: WeekCell[] }[]
+}
+
+/** GET /api/capacity — cells for `ids` (at most 500) across whole weeks. */
+export function fetchCells(ids: readonly number[], from: ISODate, to: ISODate, signal?: AbortSignal) {
+  const qs = new URLSearchParams({ from, to, ids: ids.join(',') })
+  return request<CellsResponse>(`/api/capacity?${qs}`, { signal })
+}
+
+// ---- summary --------------------------------------------------------------
+
+export type Summary = {
+  from: ISODate
+  to: ISODate
+  people: number
+  overPeople: number
+  allocatedHours: number
+  capacityHours: number
+}
+
+/** GET /api/capacity/summary — totals for everyone matching q. */
+export function fetchSummary(p: { from: ISODate; to: ISODate; q: string }, signal?: AbortSignal) {
+  const qs = new URLSearchParams({ from: p.from, to: p.to })
+  if (p.q) qs.set('q', p.q)
+  return request<Summary>(`/api/capacity/summary?${qs}`, { signal })
+}
+
+// ---- breakdown ------------------------------------------------------------
+
+export type PersonProjects = {
+  week: ISODate
+  allocatedHours: number
+  projects: { id: number; name: string; hours: number }[]
+}
+
+/** GET /api/people/{id}/projects — the projects behind one cell. */
+export function fetchPersonProjects(id: number, week: ISODate, signal?: AbortSignal) {
+  return request<PersonProjects>(`/api/people/${id}/projects?week=${encodeURIComponent(week)}`, { signal })
+}
+
+// ---- edits ----------------------------------------------------------------
+
+export type UpdateWeeklyHoursResponse = {
+  person: Person
+  /** Present when a range was sent: the person's cells under the new hours. */
+  weeks?: ISODate[]
+  cells?: WeekCell[]
+}
+
+/** PATCH /api/people/{id}; with a range, the response carries fresh cells for it. */
+export function updateWeeklyHours(id: number, weeklyHours: number, range?: { from: ISODate; to: ISODate }) {
+  const qs = range ? `?${new URLSearchParams({ from: range.from, to: range.to })}` : ''
+  return request<UpdateWeeklyHoursResponse>(`/api/people/${id}${qs}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ weeklyHours }),
   })
-  return res.person
 }

@@ -25,20 +25,20 @@
 
 - For saving an edit it went with "save, then reload the visible page" (pessimistic: wait for the server, refetch). For managers making many small edits that round trip was the friction. I had it switch to an optimistic update: show the new hours and over-flags immediately as pending, have the PATCH return that person's fresh cells so nothing is refetched, roll back (and reopen the editor with the reason) if the save fails, and offer Undo on success.
 - Near the deadline it proposed cutting scope to fit the time left. I told it not to cut scope and to parallelise instead; it then split the remaining work across workers by file ownership so the branches merged cleanly.
-<!-- Other candidates: it changed the API contract before updating the web client, so the app was broken for a few commits until 0a27013; its first editor layout shoved the grid sideways and showed "error (502)" to managers — only visible by opening the app. -->
 
 ## What would you do differently with a week?
 
 - Effective-dated capacity, holidays and time off — `NewCell` is already the single place they'd plug in.
-- A precomputed person-week rollup so the summary and over-filter stay fast at hundreds of thousands of people. Measured on a 300k-person scratch DB: grid pages/cells stay at 6–30 ms, but a 2-year summary takes ~33 s and 3 weeks ~2 s; an index on `people(name, id)` would take deep pages from 0.6 s to ~1 ms. (The same run found summary/over-filter hanging ~1 call in 5 from a bad generic plan over a 300k-id array — fixed by filtering in SQL.)
-- Indexes on `people(name, id)` and `assignments(person_id, start_date, end_date)` (schema was fixed input here).
+- A precomputed person-week rollup so the summary and over-filter stay fast at hundreds of thousands of people. Measured on a 300k-person scratch DB: grid pages/cells stay at 6–30 ms, but a 2-year summary takes ~33 s and 3 weeks ~2 s; the same run found summary/over-filter hanging ~1 call in 5 from a bad generic plan over a 300k-id array — fixed by filtering in SQL.
+- Indexes on `people(name, id)` (deep pages 0.6 s → ~1 ms at 300k people) and `assignments(person_id, start_date, end_date)` (schema was fixed input here).
 - Optimistic-concurrency on edits (version / If-Match) so two managers can't silently overwrite each other.
 - A team/manager concept instead of name search, and "only over capacity" as the default landing view.
 - Back/forward through range navigation (pushState + popstate) — today filters use replaceState so Back doesn't replay every tweak.
-- On macOS overlay scrollbars the pinned sideways scrollbar only shows while scrolling; a always-visible custom bar would fix it.
+- On macOS overlay scrollbars the pinned sideways scrollbar only shows while scrolling; an always-visible custom bar would fix it.
 - Theme without the flash: store the System/Light/Dark choice in a cookie instead of localStorage and render `data-theme` on the server (SSR), so a refresh paints the right theme from the first frame. Today it's applied client-side before React renders, which still leaves a brief flash when the choice differs from the OS.
 
 ## Beyond the brief
+
 - Tests first for the backend; one commit per step.
 - Layered API (rules / SQL / HTTP) and a `Store` interface with an in-memory fake, so rules are tested without a database.
 - Minimal, instant, cached: split read model, PATCH returns cells, gzip (2.75 MB → 40 KB worst case), ETag/304 revalidation, queries prepared on connect, ±1-week prefetch.

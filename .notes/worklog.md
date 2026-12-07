@@ -75,3 +75,10 @@ left unfinished. Append as you go; a line or two per entry is right.
 - Project breakdown reuses the weekly query's span-collapse and weekday rule. The "weekday" rule now exists in two SQL statements — kept them side by side and commented; a SQL function would be the fix if the schema weren't fixed input.
 - **Found by timing, not guessing:** summary took ~450 ms for three weeks. EXPLAIN ANALYZE: 1 ms of execution, ~425 ms of **JIT compilation** — the planner estimates 333 days per span (real: ~7). JIT is now off per-connection in `store.Connect` (tests use it too). Summary/over-filter ~20 ms; earlier "2-year × 500 = 0.5 s" was largely JIT as well.
 - gzip: 2.75 MB → 40 KB for the worst case; typical calls are < 1 KB.
+
+## 2026-12-07 — round 2: web catch-up + parallel work
+
+- The API contract change (people vs cells) broke the web between commits 21553c0 and 0a27013. Fixed by having `fetchCapacity` call `/api/people` then `/api/capacity?ids=` and join them — the smallest safe bridge, so the grid kept working while the bigger data-layer rewrite happens.
+- An empty search page no longer makes any cells/summary call (first draft fetched the summary just to learn the widened range — pointless when there are no rows).
+- Remaining round-2 work split across parallel workers by **file ownership** so branches merge without conflicts: API (ETag/304 revalidation, prepared statements + warm pool, keyset cursor), web data layer (TanStack Query, per-week cell cache with request batching, virtualization + infinite scroll, optimistic edits + undo), web UI (tokens/theme, responsive layout, logo/favicon, summary bar, breakdown popover, quick picks, shortcuts, fit-to-screen). Integration (wiring UI components into the grid) is done by the lead after merging.
+- Scale is measured, not assumed: a scratch `capacity_scale` DB (300k people, 50k with full 2-year histories, 15 fragments per assignment, same schema/indexes) behind a second API instance. Dropped afterwards.

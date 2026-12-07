@@ -16,18 +16,19 @@
  */
 
 /* The grid is part of the page scroll (no nested vertical scroll box).
-   .grid-frame   border and shadow; overflow: clip (not hidden) so it is not a
-                 scroll container and the header strip can stick to the page.
+   .grid-frame   radius and shadow only; never a scroll container, so the
+                 header strip can stick to the page.
+   .grid-head-inner  the header's rounded card top (top + side borders).
    .grid-head    the visual header, sticky under the app and filter bars;
                  scrolled sideways in step with the body (CapacityGrid).
    .grid-body    the rows; scrolls sideways only, its own scrollbar hidden.
    .grid-hscroll the sideways scrollbar, pinned to the bottom of the screen
                  because the body's bottom edge may never be reached. */
 .grid-frame {
+  /* No border or clip of its own: the header card draws the top and sides,
+     the body the sides and the rounded bottom, so the outline stays whole
+     whether or not the header is pinned. */
   position: relative;
-  overflow: clip;
-  background: var(--surface);
-  border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   box-shadow: var(--shadow-md);
   transition: opacity var(--slow) var(--ease);
@@ -37,14 +38,24 @@
   position: sticky;
   top: calc(var(--app-bar-h, 0px) + var(--filter-bar-h, 0px));
   z-index: 10;
+  /* Square and page-coloured, so the rows scrolling underneath never show
+     past the inner card's rounded corners, pinned or not. */
+  background: var(--bg);
+}
+
+.grid-head-inner {
   overflow: hidden;
-  /* Opaque and square: once pinned mid-table, rounded transparent corners let
-     the rows scrolling underneath show through. At the top of the table the
-     frame's own rounded clip (overflow: clip) still rounds these corners. */
   background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-bottom: 0;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
 }
 
 .grid-body {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-top: 0;
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
   overflow-x: auto;
   overflow-y: hidden;
   overscroll-behavior-x: contain;
@@ -584,7 +595,7 @@ table.grid tbody td.cell {
     scroll-timeline: --grid-x x;
   }
 
-  .grid-head > table {
+  .grid-head-inner > table {
     animation: grid-head-follow linear both;
     animation-timeline: --grid-x;
   }

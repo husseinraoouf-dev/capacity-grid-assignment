@@ -311,12 +311,15 @@ export function CapacityGrid({
       )}
       {showTable && (
         <div className={`grid-frame${isPlaceholderData ? ' is-loading' : ''}`} aria-busy={people.isFetching}>
-          {/* Visual header: sticky under the page's filter bar. Screen readers use the body table's own header. */}
-          <div className="grid-head" ref={headRef} aria-hidden="true">
-            <table className="grid" style={tableStyle}>
-              <Columns weeks={weeks} />
-              <thead>{headerCells}</thead>
-            </table>
+          {/* Visual header: sticky under the page's filter bar. Screen readers use the body table's own header.
+              The outer strip is square and page-coloured so nothing shows past the inner card's rounded corners. */}
+          <div className="grid-head" aria-hidden="true">
+            <div className="grid-head-inner" ref={headRef}>
+              <table className="grid" style={tableStyle}>
+                <Columns weeks={weeks} />
+                <thead>{headerCells}</thead>
+              </table>
+            </div>
           </div>
           <div className="grid-body" ref={bodyRef} onScroll={(e) => syncScroll(e.currentTarget)}>
             <table className="grid" style={tableStyle} aria-rowcount={pages ? total + 1 : undefined}>

@@ -12,15 +12,20 @@ import (
 	"capacity/api/internal/capacity"
 )
 
+// peopleResponse is one page of people. NextCursor, passed back as after=,
+// fetches the page that follows; it is null on the last page. Offset pages
+// carry one too, so a client can move from offsets to cursors midway.
 type peopleResponse struct {
-	Total  int               `json:"total"`
-	Limit  int               `json:"limit"`
-	Offset int               `json:"offset"`
-	People []capacity.Person `json:"people"`
+	Total      int               `json:"total"`
+	Limit      int               `json:"limit"`
+	Offset     int               `json:"offset"`
+	People     []capacity.Person `json:"people"`
+	NextCursor *string           `json:"nextCursor"`
 }
 
-// handleListPeople serves GET /api/people?q=&limit=&offset=
-// and, with over=true&from=&to=, only people over capacity in that range.
+// handleListPeople serves GET /api/people?q=&limit=&offset= or
+// ?q=&limit=&after=<nextCursor> and, with over=true&from=&to=, only people
+// over capacity in that range.
 func (s *Server) handleListPeople(w http.ResponseWriter, r *http.Request) {
 	limit, offset, err := pageParams(r)
 	if err != nil {
@@ -28,6 +33,19 @@ func (s *Server) handleListPeople(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := capacity.PeopleQuery{Search: r.URL.Query().Get("q"), Limit: limit, Offset: offset}
+
+	if raw := r.URL.Query().Get("after"); raw != "" {
+		if r.URL.Query().Has("offset") {
+			writeError(w, http.StatusBadRequest, "use after or offset, not both")
+			return
+		}
+		after, err := decodeCursor(raw)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		q.After = &after
+	}
 
 	if raw := r.URL.Query().Get("over"); raw != "" {
 		over, err := strconv.ParseBool(raw)
@@ -50,7 +68,12 @@ func (s *Server) handleListPeople(w http.ResponseWriter, r *http.Request) {
 		writeServiceError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, peopleResponse{Total: page.Total, Limit: limit, Offset: offset, People: page.People})
+	resp := peopleResponse{Total: page.Total, Limit: limit, Offset: offset, People: page.People}
+	if page.Next != nil {
+		next := encodeCursor(*page.Next)
+		resp.NextCursor = &next
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 type updatePersonRequest struct {

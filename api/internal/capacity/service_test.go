@@ -34,6 +34,18 @@ func (f *fakeStore) PeoplePage(_ context.Context, search string, limit, offset i
 	return m[min(offset, len(m)):min(offset+limit, len(m))], nil
 }
 
+// PeopleAfter compares bytewise; Postgres uses the column's collation. The
+// fake's names are plain ASCII, where the two agree.
+func (f *fakeStore) PeopleAfter(_ context.Context, search string, after Cursor, limit int) ([]Person, error) {
+	var out []Person
+	for _, p := range f.match(search) {
+		if (p.Name > after.Name || p.Name == after.Name && p.ID > after.ID) && len(out) < limit {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
 func (f *fakeStore) MatchingPeople(_ context.Context, search string) ([]Person, error) {
 	return f.match(search), nil
 }
@@ -152,6 +164,77 @@ func TestPeopleOverFilterPagesTheFilteredList(t *testing.T) {
 	}
 	if page.Total != 2 || len(page.People) != 1 || page.People[0].Name != "Dana" {
 		t.Fatalf("page = %+v, want second of [Bo Dana]", page)
+	}
+}
+
+func TestPeopleCursorWalksTheList(t *testing.T) {
+	svc := NewService(newFake())
+	ctx := context.Background()
+
+	var names []string
+	var after *Cursor
+	for range 10 {
+		page, err := svc.People(ctx, PeopleQuery{Limit: 2, After: after})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if page.Total != 5 {
+			t.Fatalf("total = %d, want 5", page.Total)
+		}
+		for _, p := range page.People {
+			names = append(names, p.Name)
+		}
+		if page.Next == nil {
+			break
+		}
+		if last := page.People[len(page.People)-1]; *page.Next != (Cursor{last.Name, last.ID}) {
+			t.Fatalf("next = %+v, want the page's last person %+v", *page.Next, last)
+		}
+		after = page.Next
+	}
+	if want := []string{"Ana", "Bo", "Cem", "Dana", "Emil"}; !slices.Equal(names, want) {
+		t.Fatalf("walked %v, want %v", names, want)
+	}
+
+	// A page that ends exactly at the end of the list has no next cursor.
+	page, err := svc.People(ctx, PeopleQuery{Limit: 5})
+	if err != nil || page.Next != nil {
+		t.Fatalf("full page: next = %+v, err = %v", page.Next, err)
+	}
+}
+
+func TestPeopleOverFilterWithCursor(t *testing.T) {
+	svc := NewService(newFake())
+	ctx := context.Background()
+	r := twoWeeks(t)
+
+	first, err := svc.People(ctx, PeopleQuery{OverIn: &r, Limit: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Total != 2 || first.People[0].Name != "Bo" || first.Next == nil {
+		t.Fatalf("first page = %+v, want Bo with a next cursor", first)
+	}
+	second, err := svc.People(ctx, PeopleQuery{OverIn: &r, Limit: 1, After: first.Next})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.Total != 2 || len(second.People) != 1 || second.People[0].Name != "Dana" || second.Next != nil {
+		t.Fatalf("second page = %+v, want only Dana and no next cursor", second)
+	}
+
+	// A cursor at someone who isn't over (Cem) still means "after Cem".
+	page, err := svc.People(ctx, PeopleQuery{OverIn: &r, Limit: 5, After: &Cursor{"Cem", 3}})
+	if err != nil || len(page.People) != 1 || page.People[0].Name != "Dana" {
+		t.Fatalf("after Cem = %+v, %v; want [Dana]", page, err)
+	}
+}
+
+func TestPeopleRejectsCursorWithOffset(t *testing.T) {
+	svc := NewService(newFake())
+	_, err := svc.People(context.Background(), PeopleQuery{Limit: 2, Offset: 2, After: &Cursor{"Bo", 2}})
+	if !IsInvalid(err) {
+		t.Fatalf("err = %v, want a validation error", err)
 	}
 }
 

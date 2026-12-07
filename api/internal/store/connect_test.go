@@ -81,6 +81,10 @@ func TestConnectPreparesEveryStatement(t *testing.T) {
 	}{
 		{"CountPeople", func() error { _, err := s.CountPeople(ctx, "a"); return err }},
 		{"PeoplePage", func() error { _, err := s.PeoplePage(ctx, "a", 5, 0); return err }},
+		{"PeopleAfter", func() error {
+			_, err := s.PeopleAfter(ctx, "a", capacity.Cursor{Name: "B", ID: 1}, 5)
+			return err
+		}},
 		{"MatchingPeople", func() error { _, err := s.MatchingPeople(ctx, "a"); return err }},
 		{"PeopleByID", func() error { _, err := s.PeopleByID(ctx, []int{1, 2}); return err }},
 		{"WeeklyAllocation", func() error { _, err := s.WeeklyAllocation(ctx, []int{1, 2}, week); return err }},

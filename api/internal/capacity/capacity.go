@@ -62,8 +62,10 @@ type ProjectHours struct {
 // service_test.go has an in-memory one.
 type Store interface {
 	CountPeople(ctx context.Context, search string) (int, error)
-	// PeoplePage and MatchingPeople return people in name order.
+	// PeoplePage, PeopleAfter and MatchingPeople return people in name order
+	// (name, then id), with names compared the way the database compares them.
 	PeoplePage(ctx context.Context, search string, limit, offset int) ([]Person, error)
+	PeopleAfter(ctx context.Context, search string, after Cursor, limit int) ([]Person, error)
 	MatchingPeople(ctx context.Context, search string) ([]Person, error)
 	PeopleByID(ctx context.Context, ids []int) ([]Person, error)
 	WeeklyAllocation(ctx context.Context, personIDs []int, r WeekRange) (Allocation, error)
@@ -80,31 +82,54 @@ func NewService(s Store) *Service {
 	return &Service{store: s}
 }
 
-// PeopleQuery selects a page of people. With OverIn set, only people over
-// capacity in at least one week of that range match.
+// Cursor is a position in the name order: the last person a page showed.
+// Paging from a cursor rather than an offset doesn't skip or repeat anyone
+// when people are added, renamed or drop out of the over filter between
+// requests.
+type Cursor struct {
+	Name string
+	ID   int
+}
+
+// PeopleQuery selects a page of people, starting after After or at Offset
+// (not both). With OverIn set, only people over capacity in at least one
+// week of that range match.
 type PeopleQuery struct {
 	Search        string
 	OverIn        *WeekRange
+	After         *Cursor
 	Limit, Offset int
 }
 
-// Page is one page of people, and how many match in total.
+// Page is one page of people, and how many match in total. Next is where the
+// following page starts, nil on the last one.
 type Page struct {
 	Total  int      `json:"total"`
 	People []Person `json:"people"`
+	Next   *Cursor  `json:"-"`
 }
 
+// People fetches one more person than asked for: whether there is one
+// decides if the page gets a Next cursor, with no extra query.
 func (s *Service) People(ctx context.Context, q PeopleQuery) (Page, error) {
+	if q.After != nil && q.Offset != 0 {
+		return Page{}, Invalid("page from a cursor or an offset, not both")
+	}
 	if q.OverIn == nil {
 		total, err := s.store.CountPeople(ctx, q.Search)
 		if err != nil {
 			return Page{}, err
 		}
-		people, err := s.store.PeoplePage(ctx, q.Search, q.Limit, q.Offset)
+		var people []Person
+		if q.After != nil {
+			people, err = s.store.PeopleAfter(ctx, q.Search, *q.After, q.Limit+1)
+		} else {
+			people, err = s.store.PeoplePage(ctx, q.Search, q.Limit+1, q.Offset)
+		}
 		if err != nil {
 			return Page{}, err
 		}
-		return Page{Total: total, People: nonNil(people)}, nil
+		return newPage(total, people, q.Limit), nil
 	}
 
 	// Being over depends on the rule, so filter here rather than in SQL. This
@@ -119,13 +144,47 @@ func (s *Service) People(ctx context.Context, q PeopleQuery) (Page, error) {
 		return Page{}, err
 	}
 	var over []Person
+	overIDs := map[int]bool{}
 	for _, p := range matching {
 		if isOver(p, alloc[p.ID]) {
 			over = append(over, p)
+			overIDs[p.ID] = true
 		}
 	}
-	start, end := min(q.Offset, len(over)), min(q.Offset+q.Limit, len(over))
-	return Page{Total: len(over), People: nonNil(over[start:end])}, nil
+	if q.After == nil {
+		rest := over[min(q.Offset, len(over)):]
+		return newPage(len(over), rest[:min(q.Limit+1, len(rest))], q.Limit), nil
+	}
+
+	// Where the cursor falls is a name comparison under the database's
+	// collation, which Go can't reproduce, so the store says who comes after
+	// it. len(matching) bounds how many that can be.
+	after, err := s.store.PeopleAfter(ctx, q.Search, *q.After, len(matching))
+	if err != nil {
+		return Page{}, err
+	}
+	var rest []Person
+	for _, p := range after {
+		if overIDs[p.ID] && len(rest) <= q.Limit {
+			rest = append(rest, p)
+		}
+	}
+	return newPage(len(over), rest, q.Limit), nil
+}
+
+// newPage trims a fetch of up to limit+1 people to limit, pointing Next at
+// the last person shown when the extra one proves there is more.
+func newPage(total int, people []Person, limit int) Page {
+	page := Page{Total: total}
+	if len(people) > limit {
+		people = people[:limit]
+		if limit > 0 {
+			last := people[limit-1]
+			page.Next = &Cursor{Name: last.Name, ID: last.ID}
+		}
+	}
+	page.People = nonNil(people)
+	return page
 }
 
 // Cells returns each requested person's cells across r, zeros included, in

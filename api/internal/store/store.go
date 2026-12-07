@@ -57,6 +57,22 @@ func (s *Store) PeoplePage(ctx context.Context, search string, limit, offset int
 	return s.people(ctx, peoplePageSQL, search, limit, offset)
 }
 
+// peopleAfterSQL is keyset paging. The row comparison uses the same
+// collation as ORDER BY, so a page starts exactly after the previous page's
+// last row however the table changed in between. There is no (name, id)
+// index (the schema is fixed input); at 500 rows the scan is well under 1 ms.
+const peopleAfterSQL = `
+SELECT id, name, weekly_hours::float8
+FROM people
+WHERE strpos(lower(name), lower($1)) > 0
+  AND (name, id) > ($2::text, $3::int)
+ORDER BY name, id
+LIMIT $4`
+
+func (s *Store) PeopleAfter(ctx context.Context, search string, after capacity.Cursor, limit int) ([]capacity.Person, error) {
+	return s.people(ctx, peopleAfterSQL, search, after.Name, after.ID, limit)
+}
+
 const matchingPeopleSQL = `
 SELECT id, name, weekly_hours::float8
 FROM people

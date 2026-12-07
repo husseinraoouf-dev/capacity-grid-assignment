@@ -18,6 +18,7 @@ const minConns = 4
 var statements = []string{
 	countPeopleSQL,
 	peoplePageSQL,
+	peopleAfterSQL,
 	matchingPeopleSQL,
 	peopleByIDSQL,
 	weeklyAllocationSQL,

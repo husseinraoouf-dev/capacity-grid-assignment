@@ -133,6 +133,8 @@ type wirePeople struct {
 	Limit  int          `json:"limit"`
 	Offset int          `json:"offset"`
 	People []wirePerson `json:"people"`
+	// NextCursor is null on the last page.
+	NextCursor *string `json:"nextCursor"`
 }
 
 // GET /api/capacity

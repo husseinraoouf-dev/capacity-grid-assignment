@@ -1,7 +1,9 @@
 /* App shell, range controls, toolbar and pager. */
 
-main {
-  padding: var(--gutter);
+.app-main {
+  max-width: var(--page-max);
+  margin: 0 auto;
+  padding: var(--space-5) var(--gutter) var(--space-6);
 }
 
 .range-controls,
@@ -43,4 +45,59 @@ main {
 
 .toolbar input[type='search'] {
   min-width: 16rem;
+}
+
+/* ---- app bar ---------------------------------------------------------- */
+
+.app-bar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  backdrop-filter: saturate(1.4) blur(10px);
+  border-bottom: 1px solid var(--line);
+}
+
+.app-bar-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  max-width: var(--page-max);
+  margin: 0 auto;
+  padding: var(--space-2) var(--gutter);
+  min-height: 3.25rem;
+}
+
+.logo {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text);
+  --logo-bg: var(--accent);
+  --logo-fg: var(--surface);
+}
+
+.logo-mark {
+  flex: none;
+  display: block;
+  border-radius: 8px;
+  box-shadow: var(--shadow-sm);
+}
+
+.logo-word {
+  font-weight: var(--weight-bold);
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+
+.page-head {
+  display: grid;
+  gap: var(--space-1);
+  margin-bottom: var(--space-4);
+}
+
+.page-sub {
+  color: var(--muted);
+  font-size: var(--text-sm);
 }

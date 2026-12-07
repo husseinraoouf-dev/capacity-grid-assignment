@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { CapacityGrid } from './CapacityGrid'
 import { RangeControls } from './RangeControls'
 import { isISODate, type Range } from './dates'
+import { Logo } from './ui/Logo'
 
 // Opens on the weeks the seed's hand-written people are booked in. The range
 // is mirrored to the URL so a view can be reloaded or shared.
@@ -25,10 +26,20 @@ export function App() {
   }, [range])
 
   return (
-    <main>
-      <h1>Team capacity</h1>
-      <RangeControls range={range} onChange={setRange} />
-      <CapacityGrid from={range.from} to={range.to} />
-    </main>
+    <>
+      <header className="app-bar">
+        <div className="app-bar-inner">
+          <Logo size={30} />
+        </div>
+      </header>
+      <main className="app-main">
+        <div className="page-head">
+          <h1>Team capacity</h1>
+          <p className="page-sub">Who is booked, and who is over, week by week.</p>
+        </div>
+        <RangeControls range={range} onChange={setRange} />
+        <CapacityGrid from={range.from} to={range.to} />
+      </main>
+    </>
   )
 }

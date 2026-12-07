@@ -28,6 +28,7 @@
   --space-5: 1.5rem;
   --space-6: 2rem;
   --gutter: clamp(1rem, 3vw, 2.5rem);
+  --page-max: 110rem;
 
   /* ---- shape ---- */
   --radius-sm: 6px;

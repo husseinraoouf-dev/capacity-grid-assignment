@@ -27,7 +27,8 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /api/people/{id}/projects", s.handlePersonProjects)
 	mux.HandleFunc("GET /api/capacity", s.handleCapacity)
 	mux.HandleFunc("GET /api/capacity/summary", s.handleSummary)
-	return compress(mux)
+	// etag inside compress: tags are of the plain JSON. See etag.
+	return compress(etag(mux))
 }
 
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {

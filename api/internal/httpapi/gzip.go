@@ -18,25 +18,61 @@ func compress(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		zw := gzipWriters.Get().(*gzip.Writer)
-		zw.Reset(w)
-		defer func() {
-			_ = zw.Close()
-			gzipWriters.Put(zw)
-		}()
-		w.Header().Set("Content-Encoding", "gzip")
-		next.ServeHTTP(gzipResponseWriter{ResponseWriter: w, zw: zw}, r)
+		gw := &gzipResponseWriter{ResponseWriter: w}
+		defer gw.close()
+		next.ServeHTTP(gw, r)
 	})
 }
 
+// gzipResponseWriter decides at WriteHeader, once the status is known. A
+// 304 or 204 has no body, so it goes out without Content-Encoding rather
+// than with an empty gzip stream as its body.
+//
+// A strong ETag promises byte-identical bodies, which the gzipped and plain
+// forms are not, so a tag is marked weak whenever the client takes gzip
+// (as nginx does). Weak tags still revalidate: If-None-Match compares weakly.
 type gzipResponseWriter struct {
 	http.ResponseWriter
-	zw *gzip.Writer
+	zw          *gzip.Writer
+	wroteHeader bool
 }
 
-func (g gzipResponseWriter) Write(b []byte) (int, error) {
-	g.Header().Del("Content-Length")
+func (g *gzipResponseWriter) WriteHeader(code int) {
+	if g.wroteHeader || code < 200 {
+		g.ResponseWriter.WriteHeader(code)
+		return
+	}
+	g.wroteHeader = true
+	h := g.Header()
+	if tag := h.Get("ETag"); tag != "" && !strings.HasPrefix(tag, "W/") {
+		h.Set("ETag", "W/"+tag)
+	}
+	if code != http.StatusNoContent && code != http.StatusNotModified {
+		h.Set("Content-Encoding", "gzip")
+		h.Del("Content-Length") // it counts the plain bytes
+		g.zw = gzipWriters.Get().(*gzip.Writer)
+		g.zw.Reset(g.ResponseWriter)
+	}
+	g.ResponseWriter.WriteHeader(code)
+}
+
+func (g *gzipResponseWriter) Write(b []byte) (int, error) {
+	if !g.wroteHeader {
+		g.WriteHeader(http.StatusOK)
+	}
+	if g.zw == nil {
+		return g.ResponseWriter.Write(b)
+	}
 	return g.zw.Write(b)
+}
+
+func (g *gzipResponseWriter) Unwrap() http.ResponseWriter { return g.ResponseWriter }
+
+func (g *gzipResponseWriter) close() {
+	if g.zw != nil {
+		_ = g.zw.Close()
+		gzipWriters.Put(g.zw)
+	}
 }
 
 // acceptsGzip reads an Accept-Encoding header such as "gzip, br" or

@@ -74,21 +74,44 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   return body as T
 }
 
-export function fetchCapacity(p: CapacityParams, signal?: AbortSignal): Promise<CapacityResponse> {
-  const qs = new URLSearchParams({
-    from: p.from,
-    to: p.to,
-    limit: String(p.limit),
-    offset: String(p.offset),
-  })
-  if (p.q) qs.set('q', p.q)
-  return request(`/api/capacity?${qs}`, { signal })
+type PeoplePage = { total: number; limit: number; offset: number; people: Person[] }
+type CellsResponse = { from: ISODate; to: ISODate; weeks: ISODate[]; people: { id: number; weeks: WeekCell[] }[] }
+
+/**
+ * One grid page: who (GET /api/people) then their cells (GET /api/capacity?ids=).
+ * The API keeps the two apart so cells can later be cached per week; this
+ * joins them into the shape the grid renders.
+ */
+export async function fetchCapacity(p: CapacityParams, signal?: AbortSignal): Promise<CapacityResponse> {
+  const pq = new URLSearchParams({ limit: String(p.limit), offset: String(p.offset) })
+  if (p.q) pq.set('q', p.q)
+  const page = await request<PeoplePage>(`/api/people?${pq}`, { signal })
+
+  if (page.people.length === 0) {
+    // Nobody to show cells for; the grid renders its empty state.
+    return { from: p.from, to: p.to, weeks: [], total: page.total, limit: page.limit, offset: page.offset, people: [] }
+  }
+
+  const cq = new URLSearchParams({ from: p.from, to: p.to, ids: page.people.map((x) => x.id).join(',') })
+  const cells = await request<CellsResponse>(`/api/capacity?${cq}`, { signal })
+  const byId = new Map(cells.people.map((c) => [c.id, c.weeks]))
+  return {
+    from: cells.from,
+    to: cells.to,
+    weeks: cells.weeks,
+    total: page.total,
+    limit: page.limit,
+    offset: page.offset,
+    people: page.people.map((person) => ({ ...person, weeks: byId.get(person.id) ?? [] })),
+  }
 }
 
-export function updateWeeklyHours(id: number, weeklyHours: number): Promise<Person> {
-  return request(`/api/people/${id}`, {
+/** Saves weekly hours. The API also returns fresh cells when given a range. */
+export async function updateWeeklyHours(id: number, weeklyHours: number): Promise<Person> {
+  const res = await request<{ person: Person }>(`/api/people/${id}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ weeklyHours }),
   })
+  return res.person
 }

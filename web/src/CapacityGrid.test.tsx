@@ -17,6 +17,14 @@ function view(weeklyHours: number): CapacityResponse {
   }
 }
 
+/** Serves the split API from one combined view: /api/people then /api/capacity?ids=. */
+function serveView(url: string, v: CapacityResponse): Response {
+  if (url.startsWith('/api/people')) {
+    return json(200, { total: v.total, limit: v.limit, offset: v.offset, people: v.people.map(({ weeks: _w, ...p }) => p) })
+  }
+  return json(200, { from: v.from, to: v.to, weeks: v.weeks, people: v.people.map((p) => ({ id: p.id, weeks: p.weeks })) })
+}
+
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 
@@ -48,7 +56,7 @@ function anaRow() {
 describe('CapacityGrid editing', () => {
   it('shows why a save failed and leaves the numbers alone', async () => {
     fetchMock.mockImplementation(async (_url: string, init?: RequestInit) =>
-      init?.method === 'PATCH' ? json(400, { error: 'weeklyHours must be between 0 and 168' }) : json(200, view(40)),
+      init?.method === 'PATCH' ? json(400, { error: 'weeklyHours must be between 0 and 168' }) : serveView(_url, view(40)),
     )
     render(<CapacityGrid from="2025-12-29" to="2026-01-11" />)
 
@@ -58,7 +66,7 @@ describe('CapacityGrid editing', () => {
     // The editor stays open with what the manager typed, ready to fix.
     expect(screen.getByLabelText('Weekly hours for Ana Ferreira')).toHaveValue(200)
     // Nothing was refetched, and nothing on screen claims the save happened.
-    expect(getCalls()).toHaveLength(1)
+    expect(getCalls()).toHaveLength(2)
     expect(within(anaRow()).queryByText(/over capacity/)).not.toBeInTheDocument()
     expect(screen.getByRole('status')).toHaveTextContent('')
   })
@@ -66,7 +74,7 @@ describe('CapacityGrid editing', () => {
   it('reports an unreachable server as such', async () => {
     fetchMock.mockImplementation(async (_url: string, init?: RequestInit) => {
       if (init?.method === 'PATCH') throw new TypeError('Failed to fetch')
-      return json(200, view(40))
+      return serveView(_url, view(40))
     })
     render(<CapacityGrid from="2025-12-29" to="2026-01-11" />)
 
@@ -77,7 +85,7 @@ describe('CapacityGrid editing', () => {
 
   it('does not show server internals when the API is down', async () => {
     fetchMock.mockImplementation(async (_url: string, init?: RequestInit) =>
-      init?.method === 'PATCH' ? json(502, { error: 'connect ECONNREFUSED' }) : json(200, view(40)),
+      init?.method === 'PATCH' ? json(502, { error: 'connect ECONNREFUSED' }) : serveView(_url, view(40)),
     )
     render(<CapacityGrid from="2025-12-29" to="2026-01-11" />)
 
@@ -93,9 +101,9 @@ describe('CapacityGrid editing', () => {
     fetchMock.mockImplementation(async (_url: string, init?: RequestInit) => {
       if (init?.method === 'PATCH') {
         hours = JSON.parse(String(init.body)).weeklyHours
-        return json(200, { id: 1, name: 'Ana Ferreira', weeklyHours: hours })
+        return json(200, { person: { id: 1, name: 'Ana Ferreira', weeklyHours: hours } })
       }
-      return json(200, view(hours))
+      return serveView(_url, view(hours))
     })
     render(<CapacityGrid from="2025-12-29" to="2026-01-11" />)
 
@@ -104,7 +112,7 @@ describe('CapacityGrid editing', () => {
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Saved Ana Ferreira: 32h per week.'))
     expect(patchCalls()).toHaveLength(1)
     expect(patchCalls()[0][0]).toBe('/api/people/1')
-    expect(getCalls()).toHaveLength(2)
+    expect(getCalls()).toHaveLength(4)
     // 40h against the new 32h capacity is now over; 30h is not.
     const cells = within(anaRow()).getAllByRole('cell')
     expect(cells[1]).toHaveTextContent('40/32 hours, over capacity')

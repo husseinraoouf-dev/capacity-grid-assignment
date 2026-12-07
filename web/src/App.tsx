@@ -6,7 +6,8 @@ import type { Range } from './dates'
 import { Logo } from './ui/Logo'
 import { ThemeSwitcher } from './ui/ThemeSwitcher'
 
-const SUBMITTED_BRANCH = 'https://github.com/husseinraoouf-dev/capacity-grid-assignment/tree/feat/capacity-view'
+// The submitted version, deployed as reviewed (deploy/cloudflare/deploy-submitted.sh).
+const SUBMITTED_VERSION = 'https://capacity-submitted.hussein.raoufs.me'
 import { useDebounced } from './ui/useDebounced'
 import { readCssWidths, useFitWeeks } from './ui/useFitWeeks'
 import { useStickyHeights } from './ui/useStickyHeights'
@@ -51,11 +52,11 @@ export function App() {
       <header className="app-bar" ref={appBar}>
         <div className="app-bar-inner">
           <Logo size={30} />
-          {/* This branch (fix/after-review) is a post-review demo; point to the clean submission. */}
+          {/* This branch (fix/after-review) is a post-review demo; point to the submitted version. */}
           <p className="review-note">
             <span className="review-note-long">Includes changes made after the review.</span>
             <span className="review-note-short">Post-review build.</span>{' '}
-            <a href={SUBMITTED_BRANCH} target="_blank" rel="noreferrer">
+            <a href={SUBMITTED_VERSION} target="_blank" rel="noreferrer">
               See the submitted version<span aria-hidden="true"> ↗</span>
             </a>
           </p>

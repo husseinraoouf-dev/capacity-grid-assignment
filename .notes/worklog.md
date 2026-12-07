@@ -15,3 +15,12 @@ left unfinished. Append as you go; a line or two per entry is right.
 - Integration tests run each test inside a transaction that is rolled back, so PATCH tests don't dirty the dev DB. They skip without `DATABASE_URL`. Run with the stack up (no local Go needed):
   `docker run --rm --network capacity-grid-assignment_default -e DATABASE_URL='postgres://capacity:capacity@db:5432/capacity?sslmode=disable' -v "$PWD/api:/src" -w /src golang:1.26-alpine go test ./...`
 - This commit is test-only and intentionally doesn't build yet (`parseWeekRange`, `routes`, db interface come next).
+
+## 2026-12-07 — GET /api/capacity
+
+- **Shape:** top-level `weeks` (Monday dates) plus per-person `weeks` cells aligned by index — `{allocated, capacity, overAllocated}`. Dates aren't repeated per cell; at 500 people × 106 weeks that matters. `from`/`to` in the response are the *widened* range so the client knows what it actually got.
+- **Pagination + search on the server** (`limit` default 50 / max 500, `offset`, `q` name substring) — production is thousands of people × two years; the client should never pull the whole roster. Ordered by name, id for stable pages.
+- **Three queries, not one:** count, people page, then allocation only for that page's ids (sparse — only weeks with hours; Go fills zeros). Kept the SQL readable over squeezing it into one statement. They don't share a snapshot, so a PATCH landing mid-request could in theory mix old/new — acceptable for now.
+- Search uses `strpos(lower(name), lower(q))` instead of `ILIKE` so `%`/`_` are literal without escaping. Not indexable either way; at scale add `pg_trgm` or a team filter (no team concept in the schema yet).
+- Day expansion is integer date arithmetic (`start + n`, Monday = `d - (isodow-1)`), deliberately not `generate_series` over timestamps / `date_trunc`, which go through timestamptz and the session time zone.
+- `newWeekCell` is the single seam for capacity rules — holidays or effective-dated hours would change only that.

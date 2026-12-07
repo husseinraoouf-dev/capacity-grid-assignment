@@ -1,6 +1,7 @@
 import { useMutation, useMutationState, useQueryClient, type QueryClient, type QueryKey } from '@tanstack/react-query'
 import { updateWeeklyHours, type Person, type UpdateWeeklyHoursResponse, type WeekCell } from '../api'
 import { addDays, type ISODate } from '../dates'
+import { previewCell } from '../cells'
 import { weeksBetween } from './weeks'
 import type { ChunkCells } from './cellLoader'
 import { cellQueriesFor, keys, type PeopleData } from './queries'
@@ -97,11 +98,6 @@ const MAX_WEEKS = 106
 function withNeighbours(r: { from: ISODate; to: ISODate }) {
   const wide = { from: addDays(r.from, -7), to: addDays(r.to, 7) }
   return weeksBetween(wide.from, wide.to).length <= MAX_WEEKS ? wide : r
-}
-
-/** What a cell will be under new hours, by the same rule the server applies. */
-export function previewCell(cell: WeekCell, hours: number): WeekCell {
-  return { allocated: cell.allocated, capacity: hours, overAllocated: cell.allocated > hours }
 }
 
 function setPersonHours(qc: QueryClient, id: number, weeklyHours: number) {

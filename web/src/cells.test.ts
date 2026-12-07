@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cellTone, describeCell } from './cells'
+import { cellTone, describeCell, previewCell } from './cells'
 
 const cell = (allocated: number, capacity: number) => ({
   allocated,
@@ -27,5 +27,20 @@ describe('cellTone', () => {
 
   it('says how far over a week is', () => {
     expect(describeCell(cell(45, 40))).toBe('45h allocated of 40h capacity — 5h over')
+  })
+})
+
+describe('previewCell', () => {
+  // The same cases as TestNewCellOverIsStrictlyMoreThanCapacity in
+  // api/internal/capacity/service_test.go: change both together.
+  it.each([
+    [40, 40, false],
+    [40.5, 40, true],
+    [0, 0, false],
+    [1, 0, true],
+    [0, 40, false],
+  ])('%sh allocated of %sh: over=%s, like the server', (allocated, hours, over) => {
+    const before = { allocated, capacity: 99, overAllocated: false }
+    expect(previewCell(before, hours)).toEqual({ allocated, capacity: hours, overAllocated: over })
   })
 })

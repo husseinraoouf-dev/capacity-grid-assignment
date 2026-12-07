@@ -133,6 +133,8 @@ func twoWeeks(t *testing.T) WeekRange {
 	return r
 }
 
+// The browser previews a save with the same rule (previewCell in
+// web/src/cells.ts); web/src/cells.test.ts checks it against these cases.
 func TestNewCellOverIsStrictlyMoreThanCapacity(t *testing.T) {
 	cases := []struct {
 		alloc, hours float64

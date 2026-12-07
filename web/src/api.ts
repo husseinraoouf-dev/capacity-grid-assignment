@@ -69,11 +69,14 @@ export type PeoplePage = {
 }
 
 /**
- * Where a page starts. Offsets today; switching to the API's keyset cursor is
- * a change to this type and to fetchPeoplePage only.
+ * Where a page starts: null for the first page, then the server's opaque
+ * keyset cursor (`nextCursor`, sent back as `after=`). A cursor marks "after
+ * this person", so a page never skips or repeats anyone when people are
+ * renamed or drop out of the over filter between pages, and deep pages cost
+ * the same as the first.
  */
-export type PageParam = number
-export const FIRST_PAGE: PageParam = 0
+export type PageParam = string | null
+export const FIRST_PAGE: PageParam = null
 
 /** GET /api/people — one page of people, sorted by name. */
 export async function fetchPeoplePage(
@@ -82,18 +85,18 @@ export async function fetchPeoplePage(
   limit: number,
   signal?: AbortSignal,
 ): Promise<PeoplePage> {
-  const qs = new URLSearchParams({ limit: String(limit), offset: String(page) })
+  const qs = new URLSearchParams({ limit: String(limit) })
+  if (page !== null) qs.set('after', page)
   if (f.q) qs.set('q', f.q)
   if (f.overOnly) {
     qs.set('over', 'true')
     qs.set('from', f.from)
     qs.set('to', f.to)
   }
-  const res = await request<{ total: number; limit: number; offset: number; people: Person[] }>(`/api/people?${qs}`, {
+  const res = await request<{ total: number; people: Person[]; nextCursor: string | null }>(`/api/people?${qs}`, {
     signal,
   })
-  const end = res.offset + res.people.length
-  return { total: res.total, people: res.people, next: end < res.total && res.people.length > 0 ? end : null }
+  return { total: res.total, people: res.people, next: res.people.length > 0 ? res.nextCursor : null }
 }
 
 // ---- cells ----------------------------------------------------------------

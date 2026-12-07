@@ -43,9 +43,14 @@ function fakeServer({ total = 1 }: { total?: number } = {}) {
         return server.store(id, hours, qs.get('from')!, qs.get('to')!)
       }
       if (u.pathname === '/api/people') {
-        const offset = Number(qs.get('offset') ?? 0)
+        // Keyset paging like the API: an opaque cursor naming the last person shown.
+        if (qs.has('offset')) return json(400, { error: 'the client pages by cursor' })
+        const after = qs.get('after')
+        const start = after === null ? 0 : people.findIndex((p) => `c${p.id}` === after) + 1
         const limit = Number(qs.get('limit') ?? 50)
-        return json(200, { total: people.length, limit, offset, people: people.slice(offset, offset + limit) })
+        const page = people.slice(start, start + limit)
+        const more = start + limit < people.length
+        return json(200, { total: people.length, people: page, nextCursor: more ? `c${page[page.length - 1].id}` : null })
       }
       if (u.pathname === '/api/capacity/summary') {
         return json(200, { from: qs.get('from'), to: qs.get('to'), people: people.length, overPeople: 0, allocatedHours: 0, capacityHours: 0 })
@@ -204,8 +209,8 @@ describe('CapacityGrid loading', () => {
     const { rerender } = renderGrid({ prefetchAdjacent: true, overOnly: true })
     await loaded()
     await waitFor(() => expect(peopleCalls()).toHaveLength(3))
-    expect(peopleCalls()).toContain('/api/people?limit=100&offset=0&over=true&from=2025-12-22&to=2026-01-04')
-    expect(peopleCalls()).toContain('/api/people?limit=100&offset=0&over=true&from=2026-01-05&to=2026-01-18')
+    expect(peopleCalls()).toContain('/api/people?limit=100&over=true&from=2025-12-22&to=2026-01-04')
+    expect(peopleCalls()).toContain('/api/people?limit=100&over=true&from=2026-01-05&to=2026-01-18')
     await waitFor(() => expect(cellCalls()).toHaveLength(3))
 
     const before = { people: peopleCalls().length, cells: cellCalls().length }
@@ -239,7 +244,7 @@ describe('CapacityGrid loading', () => {
       window.dispatchEvent(new Event('scroll'))
     })
     await waitFor(() => expect(peopleCalls()).toHaveLength(2))
-    expect(peopleCalls()[1]).toContain('offset=100')
+    expect(peopleCalls()[1]).toContain('after=c100') // the cursor of the 100th person
     expect(await screen.findByText('Person 00081')).toBeInTheDocument()
     expect(screen.queryByText('Ana Ferreira')).not.toBeInTheDocument() // scrolled out, not rendered
     // Rows 72–103 span two chunks, so the second chunk's cells load too.

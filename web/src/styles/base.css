@@ -191,3 +191,12 @@ kbd {
     transition-duration: 1ms !important;
   }
 }
+
+/* Theme switch: every colour flips in the same frame instead of each
+   component fading at its own pace (ui/theme.ts adds this for one frame). */
+.theme-switching,
+.theme-switching *,
+.theme-switching *::before,
+.theme-switching *::after {
+  transition: none !important;
+}

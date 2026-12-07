@@ -30,6 +30,22 @@ function storeTheme(choice: ThemeChoice) {
   }
 }
 
+/** Class that suspends every CSS transition while the theme flips (see styles/base.css). */
+export const THEME_SWITCHING_CLASS = 'theme-switching'
+
+/**
+ * Switch theme in one frame. Components have their own transition timings,
+ * so without this each one would fade to the new colours at its own pace.
+ * Transitions are suspended, the theme applied, styles flushed, then
+ * transitions restored on the next frame so hovers etc. animate again.
+ */
+export function switchTheme(choice: ThemeChoice, root: HTMLElement = document.documentElement) {
+  root.classList.add(THEME_SWITCHING_CLASS)
+  applyTheme(choice, root)
+  void getComputedStyle(root).color // flush styles while transitions are off
+  requestAnimationFrame(() => root.classList.remove(THEME_SWITCHING_CLASS))
+}
+
 /** Reflect a choice on <html>. No attribute means "follow the OS". */
 export function applyTheme(choice: ThemeChoice, root: HTMLElement = document.documentElement) {
   if (choice === 'system') root.removeAttribute('data-theme')
@@ -46,10 +62,12 @@ export function applyTheme(choice: ThemeChoice, root: HTMLElement = document.doc
 export function useTheme(): [ThemeChoice, (c: ThemeChoice) => void] {
   const [choice, setChoice] = useState<ThemeChoice>(readTheme)
 
+  // Initial value: main.tsx already applied it before the first render.
   useEffect(() => applyTheme(choice), [choice])
 
   const set = useCallback((c: ThemeChoice) => {
     storeTheme(c)
+    switchTheme(c) // apply now, in one frame, rather than waiting for the effect
     setChoice(c)
   }, [])
 

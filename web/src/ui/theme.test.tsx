@@ -1,7 +1,7 @@
 import '@testing-library/jest-dom/vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { applyTheme, readTheme } from './theme'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { applyTheme, readTheme, THEME_SWITCHING_CLASS } from './theme'
 import { ThemeSwitcher } from './ThemeSwitcher'
 
 const root = () => document.documentElement
@@ -59,5 +59,23 @@ describe('theme', () => {
     applyTheme('dark', el)
     expect(el).toHaveAttribute('data-theme', 'dark')
     expect(root()).not.toHaveAttribute('data-theme')
+  })
+})
+
+describe('switching', () => {
+  it('suspends transitions for the frame the theme flips in, then restores them', () => {
+    const frames: FrameRequestCallback[] = []
+    vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => frames.push(cb))
+    try {
+      render(<ThemeSwitcher />)
+      fireEvent.click(screen.getByRole('radio', { name: /Dark/ }))
+      // Theme already applied, with transitions off, before the next frame.
+      expect(root()).toHaveAttribute('data-theme', 'dark')
+      expect(root()).toHaveClass(THEME_SWITCHING_CLASS)
+      frames.forEach((cb) => cb(0))
+      expect(root()).not.toHaveClass(THEME_SWITCHING_CLASS)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

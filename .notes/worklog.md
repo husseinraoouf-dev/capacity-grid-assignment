@@ -24,3 +24,10 @@ left unfinished. Append as you go; a line or two per entry is right.
 - Search uses `strpos(lower(name), lower(q))` instead of `ILIKE` so `%`/`_` are literal without escaping. Not indexable either way; at scale add `pg_trgm` or a team filter (no team concept in the schema yet).
 - Day expansion is integer date arithmetic (`start + n`, Monday = `d - (isodow-1)`), deliberately not `generate_series` over timestamps / `date_trunc`, which go through timestamptz and the session time zone.
 - `newWeekCell` is the single seam for capacity rules — holidays or effective-dated hours would change only that.
+
+## 2026-12-07 — PATCH /api/people/{id}
+
+- Body is exactly `{"weeklyHours": n}`, 0 ≤ n ≤ 168, decimals allowed (37.5 is a real contract). Unknown fields, trailing data, null, strings → 400 with `{"error": ...}`; unknown id → 404. id parsed as int32 so an overflowing id is a 400, not a Postgres error.
+- Returns the person as stored, **not** recomputed cells: cells depend on the range/page/search the client is showing, so the client refetches its own view. Keeps PATCH independent of the read model.
+- Last write wins — no version/If-Match. Two managers editing the same person concurrently would silently overwrite. Deferred.
+- **Domain gap, left as-is:** `weekly_hours` has no effective date, so changing it rewrites capacity for every past week too. Real fix needs a capacity-history table (schema is fixed input here).

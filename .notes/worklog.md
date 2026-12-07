@@ -136,3 +136,9 @@ left unfinished. Append as you go; a line or two per entry is right.
 - Phones: date pickers fold behind a "Dates" button so the pinned stack stays ~a third of the screen (app bar 59 + filter bar 131 + header 53 of 667px).
 - **Found by measuring:** an older `table.grid { width: max-content }` overrode `width: 100%`, so header and body sized to their own content and misaligned (76 vs 101px weeks). And fixed layout exposed that the 68–76px minimum week width clipped cells — the widest real cell ("▲ 45 /40") needs ~100px. `--col-week-min` is now 6.5rem (5.75rem on phones with tighter padding); "Fit to screen" uses the same token, so it never picks more weeks than fit.
 - Deferred: with overlay scrollbars (macOS) the pinned sideways bar is only visible while scrolling; trackpad/shift-wheel/touch scroll the body directly.
+
+## 2026-12-07 — every filter in the URL
+
+- `?from=&to=&q=&over=1`: range, name search and the over-only filter all round-trip through the URL (`web/src/urlState.ts`, unit-tested), so any view can be reloaded, bookmarked or shared. Defaults are omitted (no `q`/`over` when unset); unrelated params and the hash are kept; invalid values fall back to defaults.
+- `replaceState`, not `pushState`: Back shouldn't step through every filter tweak. Search is written from the debounced value, so typing doesn't rewrite the URL per keystroke. Verified in the browser: `?q=fatima&over=1` opens pre-filtered to Fatima Al-Rashid (the only over-capacity Fatima — same as the API test oracle).
+- Deferred: listening to `popstate` / pushing history entries for range navigation, if "Back to the previous week" turns out to be wanted.

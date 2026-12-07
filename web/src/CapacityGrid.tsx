@@ -201,6 +201,7 @@ export function CapacityGrid({
     )
   }
 
+  const anyYear = weeks.some((_, i) => showsYear(weeks, i))
   const headerCells = (
     <tr>
       <th scope="col" className="col-name">
@@ -212,7 +213,16 @@ export function CapacityGrid({
       {weeks.map((w, i) => (
         <th key={w} scope="col" className={`col-week${w === thisWeek ? ' is-current' : ''}`} title={`Week of ${formatDate(w)}`}>
           {formatMonthDay(w)}
-          {(i === 0 || w.slice(0, 4) !== weeks[i - 1].slice(0, 4)) && <span className="year">{w.slice(0, 4)}</span>}
+          {showsYear(weeks, i) ? (
+            <span className="year">{w.slice(0, 4)}</span>
+          ) : (
+            // Keep the year line's space so every month label sits on the same line.
+            anyYear && (
+              <span className="year" aria-hidden="true">
+                {'\u00a0'}
+              </span>
+            )
+          )}
         </th>
       ))}
     </tr>
@@ -291,6 +301,11 @@ export function CapacityGrid({
       {opened && <BreakdownPopover cell={opened} onClose={closeBreakdown} />}
     </section>
   )
+}
+
+/** A week header shows its year on the first column and wherever the year changes. */
+function showsYear(weeks: readonly ISODate[], i: number): boolean {
+  return i === 0 || weeks[i].slice(0, 4) !== weeks[i - 1].slice(0, 4)
 }
 
 /** Shared column widths for the header and body tables (table-layout: fixed). */

@@ -401,3 +401,19 @@ describe('CapacityGrid manager tools', () => {
     expect(await within(anaRow()).findByRole('button', { name: 'Edit weekly hours for Ana Ferreira' })).toHaveTextContent('32h')
   })
 })
+
+describe('CapacityGrid header', () => {
+  it('reserves the year line on every week so month labels line up', async () => {
+    const { container } = render(
+      <QueryClientProvider client={createQueryClient()}>
+        <CapacityGrid from="2025-12-22" to="2026-01-18" prefetchAdjacent={false} />
+      </QueryClientProvider>,
+    )
+    await screen.findByText('Ana Ferreira')
+    const weeks = [...container.querySelectorAll('.grid-head th.col-week')]
+    expect(weeks).toHaveLength(4)
+    // Every week has a year line; only the first and the one where the year changes show it.
+    expect(weeks.map((th) => th.querySelector('.year')?.textContent)).toEqual(['2025', ' ', '2026', ' '])
+    expect(weeks[1].querySelector('.year')).toHaveAttribute('aria-hidden', 'true')
+  })
+})

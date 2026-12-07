@@ -52,25 +52,36 @@ export function RangeControls({ range, onChange }: Props) {
 
   return (
     <div className="range-controls" role="group" aria-label="Date range">
-      <button type="button" onClick={() => apply(shiftWeeks(range, -1))}>
-        ← Previous week
-      </button>
-      <button type="button" onClick={() => apply(weeksStarting(today(), weeks))}>
-        This week
-      </button>
-      <button type="button" onClick={() => apply(shiftWeeks(range, 1))}>
-        Next week →
-      </button>
-      <label>
-        From
-        <input type="date" value={range.from} onChange={(e) => apply(withFrom(range, e.target.value))} />
-      </label>
-      <label>
-        To
-        <input type="date" value={range.to} onChange={(e) => apply(withTo(range, e.target.value))} />
-      </label>
+      <div className="range-nav">
+        <div className="segmented">
+          <button type="button" onClick={() => apply(shiftWeeks(range, -1))} aria-label="Previous week" title="Previous week">
+            <span aria-hidden="true">←</span>
+            <span className="label-long">Previous week</span>
+          </button>
+          <button type="button" onClick={() => apply(weeksStarting(today(), weeks))} title="Jump to this week">
+            This week
+          </button>
+          <button type="button" onClick={() => apply(shiftWeeks(range, 1))} aria-label="Next week" title="Next week">
+            <span className="label-long">Next week</span>
+            <span aria-hidden="true">→</span>
+          </button>
+        </div>
+      </div>
+      <div className="range-dates">
+        <label>
+          From
+          <input type="date" value={range.from} onChange={(e) => apply(withFrom(range, e.target.value))} />
+        </label>
+        <label>
+          To
+          <input type="date" value={range.to} onChange={(e) => apply(withTo(range, e.target.value))} />
+        </label>
+      </div>
       <span className="range">
-        {weeks} {weeks === 1 ? 'week' : 'weeks'}: {formatDate(first)} – {formatDate(addDays(last, 6))}
+        <strong>
+          {weeks} {weeks === 1 ? 'week' : 'weeks'}
+        </strong>
+        : {formatDate(first)} – {formatDate(addDays(last, 6))}
       </span>
       {rejected && (
         <span className="field-error range-error" role="alert">
